@@ -138,7 +138,7 @@ final class SgcraftConversion {
      * @param players 3.5's players by lowercased name
      * @param addresses 26.3's address maker for the 4.0 server, or null when its layout can't be known (a secret layout)
      */
-    void setup(final String dimension, final int legacyDimension, final Map<Integer, String> worlds, final List<Integer> dimensionMap,
+    synchronized void setup(final String dimension, final int legacyDimension, final Map<Integer, String> worlds, final List<Integer> dimensionMap,
         final Map<String, UUID> players, final boolean offlineCopies, final @Nullable SgcraftAddresses addresses) {
         this.dimension = dimension;
         this.legacyDimension = legacyDimension;
@@ -152,7 +152,7 @@ final class SgcraftConversion {
     /**
      * Notes the gate bases of a 1.12 chunk before any is converted, so a DHD is made for its gate's type wherever the gate is.
      */
-    void prescan(final CompoundTag chunk) {
+    synchronized void prescan(final CompoundTag chunk) {
         for (final Tag tag : chunk.getCompoundOrEmpty("Level").getListOrEmpty("TileEntities")) {
             if (tag instanceof final CompoundTag tileEntity && tileEntity.getStringOr("id", "").endsWith("gcewing.sg.sgbasete")) {
                 this.gateTypes.put(at(tileEntity), tileEntity.getIntOr("gateType", 1));
@@ -163,7 +163,7 @@ final class SgcraftConversion {
     /**
      * Notes a chunk converted, to mark it as having had its naquadah ore.
      */
-    void chunk(final int chunkX, final int chunkZ) {
+    synchronized void chunk(final int chunkX, final int chunkZ) {
         if (this.active) {
             this.chunks.add((long) chunkX << 32 | chunkZ & 0xFFFFFFFFL);
         }
@@ -175,7 +175,7 @@ final class SgcraftConversion {
      * @param tileEntity the block's 1.12 tile entity, if it had one
      * @return the 26.3 state for a 1.12 SGCraft block and its metadata
      */
-    BlockState state(final String name, final int meta, final @Nullable CompoundTag tileEntity) {
+    synchronized BlockState state(final String name, final int meta, final @Nullable CompoundTag tileEntity) {
         final String path = name.substring(NS.length() + 1);
         final CompoundTag te = tileEntity == null ? new CompoundTag() : tileEntity;
         final String flipped = opposite(TURN[meta & 3]);
@@ -264,7 +264,7 @@ final class SgcraftConversion {
      *
      * @param block the 26.3 state put where it was
      */
-    @Nullable CompoundTag blockEntity(final CompoundTag tileEntity, final BlockState block, final Function<CompoundTag, @Nullable CompoundTag> legacyItem) {
+    synchronized @Nullable CompoundTag blockEntity(final CompoundTag tileEntity, final BlockState block, final Function<CompoundTag, @Nullable CompoundTag> legacyItem) {
         final String id = tileEntity.getStringOr("id", "");
         final String kind = id.substring(id.lastIndexOf('.') + 1).replace("sgcraft:", "");
         final CompoundTag out = switch (kind) {
@@ -595,7 +595,7 @@ final class SgcraftConversion {
         return this.report.properNames.getOrDefault(name.toLowerCase(Locale.ROOT), name);
     }
 
-    void properNames(final Map<String, String> names) {
+    synchronized void properNames(final Map<String, String> names) {
         this.report.properNames.putAll(names);
     }
 
@@ -748,7 +748,7 @@ final class SgcraftConversion {
         }
     }
 
-    void preItem(final CompoundTag item, final int legacyDimension) {
+    synchronized void preItem(final CompoundTag item, final int legacyDimension) {
         final String path = item.getStringOr("id", "").substring(NS.length() + 1);
         final int damage = item.getShortOr("Damage", (short) 0);
         final CompoundTag tag = item.getCompoundOrEmpty("tag");
@@ -845,7 +845,7 @@ final class SgcraftConversion {
      * @return a 1.12 address as the 26.3 address that reaches the same chunk's cell from every world, or empty when it can't be made (a
      *     world 4.0 doesn't have, or hasn't given a symbol yet)
      */
-    Optional<String> address(final String legacy, final int legacyDimension) {
+    synchronized Optional<String> address(final String legacy, final int legacyDimension) {
         if (this.addresses == null) {
             return Optional.empty();
         }
@@ -893,7 +893,7 @@ final class SgcraftConversion {
      * having had their naquadah ore. Each file is read from {@code source} (the 4.0 world; null for none) and written under {@code out} as
      * the world keeps it; a file replaced in {@code out} is first copied to {@code backup}, if given.
      */
-    void finish(final @Nullable Path source, final Path out, final @Nullable Path backup, final Identifier dimension) throws IOException {
+    synchronized void finish(final @Nullable Path source, final Path out, final @Nullable Path backup, final Identifier dimension) throws IOException {
         if (!this.active) {
             return;
         }
@@ -1072,7 +1072,7 @@ final class SgcraftConversion {
     /**
      * @return each converted gate with its new addresses, for the report
      */
-    String gates() {
+    synchronized String gates() {
         final StringBuilder out = new StringBuilder();
         final Map<String, List<BlockPos>> cells = new TreeMap<>();
         for (final Map.Entry<BlockPos, CompoundTag> entry : this.records.entrySet()) {

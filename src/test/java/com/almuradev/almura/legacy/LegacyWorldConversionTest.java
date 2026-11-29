@@ -44,6 +44,12 @@ import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.Future;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ExecutionException;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -62,7 +68,9 @@ import java.util.zip.InflaterInputStream;
  * <pre>./gradlew convertWorld -Palmura.convert.from=C:/spongesrv/Dakara -Palmura.convert.world=Orilla
  *   -Palmura.convert.to="C:/NeoSpongeSrv/Almura Test" [-Palmura.convert.only=r.0.0.mca,r.-1.0.mca]</pre>
  * <ul>
- *   <li>{@code from}: the 3.5 world folder holding level.dat (its block numbers); {@code world}: the world's folder in it.</li>
+ *   <li>{@code from}: the 3.5 world folder holding level.dat (its block numbers); {@code world}: the world's folder in it, or the 3.5 main
+ *   world's own name ({@code Dakara}) for its main world, whose regions are in {@code from}'s own region folder and which becomes 4.0's
+ *   {@code minecraft:overworld}.</li>
  *   <li>{@code to}: the 4.0 world folder. Each region converted replaces 4.0's, whose region, entities and poi files are first moved to
  *   {@code <to>/../almura-convert-backups/<time>/<world>/}; its entities and poi go, so the converted chunks' mobs come once. Nothing is
  *   written while the 4.0 world is open (its session.lock held by a running server).</li>
@@ -70,8 +78,12 @@ import java.util.zip.InflaterInputStream;
  *   the dimension's naquadah_ore_chunks.dat) are written there too, merged from those of the 4.0 world {@code sgcraftFrom} names (only
  *   read). With {@code to}, they are merged into the 4.0 world's own, each first copied to the backups.</li>
  *   <li>{@code dimension}: the 4.0 dimension, by default {@code terraincontrol:<world>}; {@code tcWorld}: the 3.5 TerrainControl world
- *   config (its custom biomes' numbers), by default {@code <from>/../config/TerrainControl/worlds/<world>/WorldConfig.ini}.</li>
+ *   config (its custom biomes' numbers), by default {@code <from>/../config/TerrainControl/worlds/<world>/WorldConfig.ini}; none for a
+ *   world without one (the main world).</li>
+ *   <li>{@code progress}: a file to write how far the conversion is ({@code <label>\t<regions done>\t<regions in all>}), read by
+ *   {@code tools/convert-3.5/convert-all.ps1} for its progress bar.</li>
  * </ul>
+ * A converted 4.0 dimension is marked with {@value #CONVERTED_MARKER}, so the players' conversion knows which worlds came from 3.5.
  * The 3.5 regions are read from copies, as the game opens region files for writing; 3.5's world is never changed.
  * <p>
  * {@code -Palmura.convert.players=true} (with or without {@code world}) converts 3.5's players too: see {@link #convertPlayers}; with
@@ -82,6 +94,7 @@ final class LegacyWorldConversionTest {
     private static final Pattern CUSTOM_BIOME = Pattern.compile("([^:,]+):(\\d+)");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
     private static final String OPEN = " is open in a running server; stop it first";
+    static final String CONVERTED_MARKER = "converted-from-3.5.txt";
 
     @Test
     void convert() throws IOException {
@@ -107,9 +120,11 @@ final class LegacyWorldConversionTest {
     }
 
     private static void convertWorld(final Path legacy, final String world) throws IOException {
-        final Path regions = legacy.resolve(world).resolve("region");
+        // The main world (named as 3.5's world folder) keeps its regions in that folder and becomes 4.0's overworld
+        final boolean mainWorld = world.equals(legacy.getFileName().toString());
+        final Path regions = mainWorld ? legacy.resolve("region") : legacy.resolve(world).resolve("region");
         final Identifier dimension = Identifier.parse(System.getProperty("almura.convert.dimension",
-            "terraincontrol:" + world.toLowerCase(Locale.ROOT)));
+            mainWorld ? "minecraft:overworld" : "terraincontrol:" + world.toLowerCase(Locale.ROOT)));
         final Path tcWorld = Path.of(System.getProperty("almura.convert.tcWorld",
             legacy.getParent().resolve("config/TerrainControl/worlds").resolve(world).resolve("WorldConfig.ini").toString()));
         final String only = System.getProperty("almura.convert.only", "");
@@ -149,59 +164,58 @@ final class LegacyWorldConversionTest {
         Files.createDirectories(regionOut);
         Files.createDirectories(backup);
 
-        final LegacyWorldConverter converter = new LegacyWorldConverter(blockNames(legacy.resolve("level.dat")), customBiomes(tcWorld, dimension),
-            dimension);
+        final Map<Integer, String> blockNames = blockNames(legacy.resolve("level.dat"));
+        final Map<Integer, String> biomes = customBiomes(tcWorld, dimension);
+        // The first converter's SGCraft (gates, DHDs and ZPMs, which reach across regions) and seen entities are every thread's
+        final LegacyWorldConverter converter = new LegacyWorldConverter(blockNames, biomes, dimension);
         final RegionStorageInfo info = new RegionStorageInfo("convert", ResourceKey.create(Registries.DIMENSION, dimension), "chunk");
         final String sgcraftSetup = sgcraftSetup(converter, legacy, world, dimension, sgcraftSource);
+        final List<Path> todo;
+        try (var files = Files.list(regions)) {
+            todo = files.filter(f -> f.getFileName().toString().endsWith(".mca"))
+                .filter(f -> only.isEmpty() || List.of(only.split(",")).contains(f.getFileName().toString())).sorted().toList();
+        }
+        final int threads = Math.max(1, Math.min(todo.size(), threads()));
+        System.out.println("Converting " + todo.size() + " regions on " + threads + " threads");
         if (converter.sgcraft.active()) {
-            sgcraftPrescan(converter, regions, only);
+            sgcraftPrescan(converter, todo, threads);
         }
         final Path scratch = Files.createTempDirectory("almura-convert");
-        int regionsDone = 0;
-        try (var files = Files.list(regions)) {
-            for (final Path file : files.filter(f -> f.getFileName().toString().endsWith(".mca")).sorted().toList()) {
-                final String name = file.getFileName().toString();
-                if (!only.isEmpty() && !List.of(only.split(",")).contains(name)) {
-                    continue;
-                }
-                if (dimensionFolder != null) {
-                    // 4.0's own files for this region set aside: its terrain, and the entities and poi that would come back twice
-                    for (final String folder : List.of("region", "entities", "poi")) {
-                        final Path existing = dimensionFolder.resolve(folder).resolve(name);
-                        if (Files.isRegularFile(existing)) {
-                            Files.createDirectories(backup.resolve(folder));
-                            Files.move(existing, backup.resolve(folder).resolve(name), StandardCopyOption.REPLACE_EXISTING);
-                        }
+        final @Nullable Path progress = progressFile();
+        progress(progress, world, 0, todo.size());
+        final List<String> skipped = Collections.synchronizedList(new ArrayList<>());
+        final AtomicInteger next = new AtomicInteger(), regionsDone = new AtomicInteger();
+        final List<LegacyWorldConverter> converters = new ArrayList<>();
+        final ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            final List<Future<?>> workers = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                final LegacyWorldConverter own = t == 0 ? converter : new LegacyWorldConverter(blockNames, biomes, dimension, converter);
+                converters.add(own);
+                workers.add(pool.submit(() -> {
+                    for (int i = next.getAndIncrement(); i < todo.size(); i = next.getAndIncrement()) {
+                        final String name = todo.get(i).getFileName().toString();
+                        convertRegion(own, info, todo.get(i), dimensionFolder, regionOut, backup, scratch, skipped);
+                        final int done = regionsDone.incrementAndGet();
+                        System.out.println("Converted " + name + " (" + done + "/" + todo.size() + ")");
+                        progress(progress, world, done, todo.size());
                     }
+                    return null;
+                }));
+            }
+            for (final Future<?> worker : workers) {
+                try {
+                    worker.get();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted", e);
+                } catch (final ExecutionException e) {
+                    pool.shutdownNow();
+                    throw e.getCause() instanceof final IOException io ? io : new IOException(e.getCause());
                 }
-                final Path copy = scratch.resolve(name);
-                Files.copy(file, copy, StandardCopyOption.REPLACE_EXISTING);
-                final String[] parts = name.split("\\.");
-                final int regionX = Integer.parseInt(parts[1]), regionZ = Integer.parseInt(parts[2]);
-                try (RegionFile input = new RegionFile(info, copy, scratch, false);
-                     RegionFile output = new RegionFile(info, regionOut.resolve(name), regionOut, false)) {
-                    for (int x = 0; x < 32; x++) {
-                        for (int z = 0; z < 32; z++) {
-                            final ChunkPos pos = new ChunkPos(regionX * 32 + x, regionZ * 32 + z);
-                            final CompoundTag chunk;
-                            try (DataInputStream stream = input.getChunkDataInputStream(pos)) {
-                                if (stream == null) {
-                                    continue;
-                                }
-                                chunk = NbtIo.read(stream);
-                            }
-                            final CompoundTag converted = converter.convert(chunk);
-                            try (DataOutputStream stream = output.getChunkDataOutputStream(pos)) {
-                                NbtIo.write(converted, stream);
-                            }
-                        }
-                    }
-                }
-                Files.delete(copy);
-                regionsDone++;
-                System.out.println("Converted " + name + " (" + regionsDone + ")");
             }
         } finally {
+            pool.shutdownNow();
             try (var left = Files.list(scratch)) {
                 for (final Path path : left.toList()) {
                     Files.deleteIfExists(path);
@@ -209,16 +223,30 @@ final class LegacyWorldConversionTest {
             }
             Files.deleteIfExists(scratch);
         }
+        for (final LegacyWorldConverter other : converters.subList(1, converters.size())) {
+            converter.report.merge(other.report);
+            converter.cfm.substituted.putAll(other.cfm.substituted);
+        }
         String sgcraftReport = "";
         if (converter.sgcraft.active()) {
             converter.sgcraft.finish(sgcraftSource, sgcraftOut, trial == null ? backup : null, dimension);
             sgcraftReport = "\n" + sgcraftSetup + "\n" + converter.sgcraft.report + "\nSGCraft gates:" + converter.sgcraft.gates()
                 + "\nSGCraft files: " + sgcraftOut + " (merged from " + sgcraftSource + ")";
         }
-        final String report = "World: " + world + " -> " + dimension + " in " + regionOut + "\nRegions: " + regionsDone + "\n" + converter.report
-            + "\nFurniture stand-ins (no 26.3 match): " + converter.cfm.substituted + sgcraftReport;
+        final List<String> skippedSorted = new ArrayList<>(skipped);
+        Collections.sort(skippedSorted);
+        final String report = "World: " + world + " -> " + dimension + " in " + regionOut + "\nRegions: " + regionsDone.get() + " (on " + threads
+            + " threads)\n" + converter.report
+            + "\nFurniture stand-ins (no 26.3 match): " + converter.cfm.substituted
+            + "\nChunks skipped (" + skippedSorted.size() + "): " + skippedSorted + sgcraftReport;
         System.out.println(report);
         Files.writeString(backup.resolve("conversion-report.txt"), report);
+        if (dimensionFolder != null) {
+            Files.writeString(dimensionFolder.resolve(CONVERTED_MARKER), "Converted from 3.5's " + world + " on " + LocalDateTime.now() + "\n");
+            if (mainWorld) {
+                mainWorldSpawn(legacy, dimensionFolder.getParent().getParent().getParent(), backup);
+            }
+        }
         System.out.println("Report and 4.0's replaced files: " + backup);
     }
 
@@ -333,15 +361,15 @@ final class LegacyWorldConversionTest {
                 final int id = NbtIo.readCompressed(sponge, NbtAccounter.unlimitedHeap()).getCompoundOrEmpty("SpongeData").getIntOr("dimensionId",
                     Integer.MIN_VALUE);
                 final String name = folder.getFileName().toString().toLowerCase(Locale.ROOT);
-                final Path regions = target.resolve("dimensions").resolve("terraincontrol").resolve(name).resolve("region");
-                if (id != Integer.MIN_VALUE && Files.isDirectory(regions)) {
-                    try (var files = Files.list(regions)) {
-                        if (files.anyMatch(f -> f.getFileName().toString().endsWith(".mca"))) {
-                            converted.put(id, "terraincontrol:" + name);
-                        }
-                    }
+                final Path dimensionFolder = target.resolve("dimensions").resolve("terraincontrol").resolve(name);
+                if (id != Integer.MIN_VALUE && converted(target, dimensionFolder)) {
+                    converted.put(id, "terraincontrol:" + name);
                 }
             }
+        }
+        // The main world, when it was converted into 4.0's overworld
+        if (target != null && Files.isRegularFile(target.resolve("dimensions/minecraft/overworld").resolve(CONVERTED_MARKER))) {
+            converted.put(0, "minecraft:overworld");
         }
 
         // For an offline-mode server: 3.5's player names (its usercache.json), to write each player again under their offline UUID
@@ -572,38 +600,60 @@ final class LegacyWorldConversionTest {
      * Reads the regions' gate bases before any chunk is converted (for the kind of DHD each gate takes), straight from the region files;
      * only the chunks holding one are parsed.
      */
-    private static void sgcraftPrescan(final LegacyWorldConverter converter, final Path regions, final String only) throws IOException {
+    private static void sgcraftPrescan(final LegacyWorldConverter converter, final List<Path> files, final int threads) throws IOException {
         final byte[] needle = "gcewing.sg.sgbasete".getBytes(StandardCharsets.US_ASCII);
-        try (var files = Files.list(regions)) {
-            for (final Path file : files.filter(f -> f.getFileName().toString().endsWith(".mca")).sorted().toList()) {
-                if (!only.isEmpty() && !List.of(only.split(",")).contains(file.getFileName().toString())) {
-                    continue;
-                }
-                final byte[] data = Files.readAllBytes(file);
-                if (data.length < 8192) {
-                    continue;
-                }
-                for (int i = 0; i < 1024; i++) {
-                    final int offset = ((data[i * 4] & 0xFF) << 16 | (data[i * 4 + 1] & 0xFF) << 8 | data[i * 4 + 2] & 0xFF) * 4096;
-                    if (offset == 0 || offset + 5 > data.length) {
-                        continue;
-                    }
-                    final int length = (data[offset] & 0xFF) << 24 | (data[offset + 1] & 0xFF) << 16 | (data[offset + 2] & 0xFF) << 8
-                        | data[offset + 3] & 0xFF;
-                    if (data[offset + 4] != 2 || length < 1 || offset + 4 + length > data.length) {
-                        continue;
-                    }
-                    final byte[] raw;
-                    try (var stream = new InflaterInputStream(new ByteArrayInputStream(data, offset + 5, length - 1))) {
-                        raw = stream.readAllBytes();
-                    }
-                    if (indexOf(raw, needle) >= 0) {
-                        try (var stream = new DataInputStream(new ByteArrayInputStream(raw))) {
-                            converter.sgcraft.prescan(NbtIo.read(stream));
+        final AtomicInteger next = new AtomicInteger();
+        final ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            final List<Future<?>> workers = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                workers.add(pool.submit(() -> {
+                    for (int f = next.getAndIncrement(); f < files.size(); f = next.getAndIncrement()) {
+                        final byte[] data = Files.readAllBytes(files.get(f));
+                        if (data.length < 8192) {
+                            continue;
+                        }
+                        for (int i = 0; i < 1024; i++) {
+                            final int offset = ((data[i * 4] & 0xFF) << 16 | (data[i * 4 + 1] & 0xFF) << 8 | data[i * 4 + 2] & 0xFF) * 4096;
+                            if (offset == 0 || offset + 5 > data.length) {
+                                continue;
+                            }
+                            final int length = (data[offset] & 0xFF) << 24 | (data[offset + 1] & 0xFF) << 16 | (data[offset + 2] & 0xFF) << 8
+                                | data[offset + 3] & 0xFF;
+                            if (data[offset + 4] != 2 || length < 1 || offset + 4 + length > data.length) {
+                                continue;
+                            }
+                            // A damaged chunk is left to the conversion, which skips and reports it
+                            try {
+                                final byte[] raw;
+                                try (var stream = new InflaterInputStream(new ByteArrayInputStream(data, offset + 5, length - 1))) {
+                                    raw = stream.readAllBytes();
+                                }
+                                if (indexOf(raw, needle) >= 0) {
+                                    try (var stream = new DataInputStream(new ByteArrayInputStream(raw))) {
+                                        converter.sgcraft.prescan(NbtIo.read(stream));
+                                    }
+                                }
+                            } catch (final IOException | RuntimeException e) {
+                                // Skipped
+                            }
                         }
                     }
+                    return null;
+                }));
+            }
+            for (final Future<?> worker : workers) {
+                try {
+                    worker.get();
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted", e);
+                } catch (final ExecutionException e) {
+                    throw e.getCause() instanceof final IOException io ? io : new IOException(e.getCause());
                 }
             }
+        } finally {
+            pool.shutdownNow();
         }
     }
 
@@ -661,8 +711,141 @@ final class LegacyWorldConversionTest {
      * TerrainControl's custom biomes of the world by the number 3.5 saved them with (their id's last three digits, as in
      * {@code CustomBiomes: Lakes:8045}), as their 26.3 biome: {@code terraincontrol:<world>/<biome>}.
      */
+    /**
+     * One region, by one thread's converter: 4.0's own files for it set aside (with {@code to}), then each 3.5 chunk converted. A damaged
+     * chunk (cut short, unreadable) or one that fails to convert is skipped and noted, and 26.3 makes it afresh.
+     */
+    private static void convertRegion(final LegacyWorldConverter converter, final RegionStorageInfo info, final Path file,
+        final @Nullable Path dimensionFolder, final Path regionOut, final Path backup, final Path scratch, final List<String> skipped)
+        throws IOException {
+        final String name = file.getFileName().toString();
+        if (dimensionFolder != null) {
+            // 4.0's own files for this region set aside: its terrain, and the entities and poi that would come back twice
+            for (final String folder : List.of("region", "entities", "poi")) {
+                final Path existing = dimensionFolder.resolve(folder).resolve(name);
+                if (Files.isRegularFile(existing)) {
+                    Files.createDirectories(backup.resolve(folder));
+                    Files.move(existing, backup.resolve(folder).resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+        final Path copy = scratch.resolve(name);
+        Files.copy(file, copy, StandardCopyOption.REPLACE_EXISTING);
+        final String[] parts = name.split("\\.");
+        final int regionX = Integer.parseInt(parts[1]), regionZ = Integer.parseInt(parts[2]);
+        try (RegionFile input = new RegionFile(info, copy, scratch, false);
+             RegionFile output = new RegionFile(info, regionOut.resolve(name), regionOut, false)) {
+            for (int x = 0; x < 32; x++) {
+                for (int z = 0; z < 32; z++) {
+                    final ChunkPos pos = new ChunkPos(regionX * 32 + x, regionZ * 32 + z);
+                    final CompoundTag chunk;
+                    try (DataInputStream stream = input.getChunkDataInputStream(pos)) {
+                        if (stream == null) {
+                            continue;
+                        }
+                        chunk = NbtIo.read(stream);
+                    } catch (final IOException | RuntimeException e) {
+                        skipped.add(name + " chunk " + pos.x() + "," + pos.z() + " (unreadable: " + e.getMessage() + ")");
+                        continue;
+                    }
+                    final CompoundTag converted;
+                    try {
+                        converted = converter.convert(chunk);
+                    } catch (final RuntimeException e) {
+                        skipped.add(name + " chunk " + pos.x() + "," + pos.z() + " (failed to convert: " + e + ")");
+                        e.printStackTrace();
+                        continue;
+                    }
+                    try (DataOutputStream stream = output.getChunkDataOutputStream(pos)) {
+                        NbtIo.write(converted, stream);
+                    }
+                }
+            }
+        } finally {
+            Files.deleteIfExists(copy);
+        }
+    }
+
+    /**
+     * @return how many regions convert at once: {@code -Palmura.convert.threads}, by default half the processor's threads
+     */
+    private static int threads() {
+        final String threads = System.getProperty("almura.convert.threads");
+        if (threads != null && !threads.isBlank()) {
+            return Integer.parseInt(threads.trim());
+        }
+        return Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+    }
+
+    /**
+     * Whether a 4.0 dimension came from 3.5: it carries the marker; in a world converted before the markers, it has regions.
+     */
+    private static boolean converted(final Path target, final Path dimensionFolder) throws IOException {
+        if (Files.isRegularFile(dimensionFolder.resolve(CONVERTED_MARKER))) {
+            return true;
+        }
+        final Path dimensions = target.resolve("dimensions");
+        if (Files.isDirectory(dimensions)) {
+            try (var walk = Files.walk(dimensions, 3)) {
+                if (walk.anyMatch(path -> path.getFileName().toString().equals(CONVERTED_MARKER))) {
+                    return false;
+                }
+            }
+        }
+        final Path regions = dimensionFolder.resolve("region");
+        if (!Files.isDirectory(regions)) {
+            return false;
+        }
+        try (var files = Files.list(regions)) {
+            return files.anyMatch(f -> f.getFileName().toString().endsWith(".mca"));
+        }
+    }
+
+    /**
+     * The 4.0 world's spawn made 3.5's (its level.dat's SpawnX/Y/Z), once 3.5's main world is converted into 4.0's overworld; the 4.0
+     * level.dat is first copied to the backups.
+     */
+    private static void mainWorldSpawn(final Path legacy, final Path target, final Path backup) throws IOException {
+        final CompoundTag legacyData = NbtIo.readCompressed(legacy.resolve("level.dat"), NbtAccounter.unlimitedHeap()).getCompoundOrEmpty("Data");
+        final Path levelFile = target.resolve("level.dat");
+        final CompoundTag level = NbtIo.readCompressed(levelFile, NbtAccounter.unlimitedHeap());
+        final CompoundTag data = level.getCompoundOrEmpty("Data");
+        final CompoundTag spawn = data.getCompoundOrEmpty("spawn");
+        final int[] pos = {legacyData.getIntOr("SpawnX", 0), legacyData.getIntOr("SpawnY", 64), legacyData.getIntOr("SpawnZ", 0)};
+        Files.copy(levelFile, backup.resolve("level.dat"), StandardCopyOption.REPLACE_EXISTING);
+        spawn.putString("dimension", "minecraft:overworld");
+        spawn.putIntArray("pos", pos);
+        data.put("spawn", spawn);
+        level.put("Data", data);
+        NbtIo.writeCompressed(level, levelFile);
+        System.out.println("Spawn made 3.5's: " + pos[0] + " " + pos[1] + " " + pos[2]);
+    }
+
+    private static @Nullable Path progressFile() {
+        final String file = System.getProperty("almura.convert.progress");
+        return file == null || file.isBlank() ? null : Path.of(file);
+    }
+
+    /**
+     * Writes how far a step is, for the script's progress bar: {@code <label>\t<done>\t<in all>}.
+     */
+    static void progress(final @Nullable Path file, final String label, final int done, final int total) {
+        if (file == null) {
+            return;
+        }
+        try {
+            Files.writeString(file, label + "\t" + done + "\t" + total + "\n");
+        } catch (final IOException e) {
+            // Only the progress bar's
+        }
+    }
+
     private static Map<Integer, String> customBiomes(final Path worldConfig, final Identifier dimension) throws IOException {
         final Map<Integer, String> biomes = new HashMap<>();
+        // The main world has no TerrainControl config: no custom biomes
+        if (!Files.isRegularFile(worldConfig)) {
+            return biomes;
+        }
         for (final String line : Files.readAllLines(worldConfig)) {
             if (line.startsWith("CustomBiomes:")) {
                 final Matcher matcher = CUSTOM_BIOME.matcher(line.substring("CustomBiomes:".length()));

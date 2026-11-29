@@ -100,10 +100,12 @@ tasks.named('test', Test) {
     systemProperty('almura.test.build', project.file('build').absolutePath)
     // A 3.5 world to convert, when asked (see LegacyWorldConversionTest)
     if (project.findProperty('almura.convert.from') != null) {
-        // The game's upgrade of old chunks needs room
-        maxHeapSize = '6g'
+        // The game's upgrade of old chunks needs room: about 2 GB for each region converting at once (half the processor's threads,
+        // or -Palmura.convert.threads)
+        def convertThreads = (project.findProperty('almura.convert.threads') ?: Math.max(1, Runtime.runtime.availableProcessors().intdiv(2))) as int
+        maxHeapSize = "${4 + 2 * convertThreads}g"
     }
-    ['from', 'world', 'to', 'out', 'dimension', 'tcWorld', 'only', 'players', 'offlineCopies', 'sgcraftFrom', 'markets', 'h2Legacy'].each { key ->
+    ['from', 'world', 'to', 'out', 'dimension', 'tcWorld', 'only', 'players', 'offlineCopies', 'sgcraftFrom', 'markets', 'h2Legacy', 'progress', 'threads', 'ic2Machines'].each { key ->
         def value = project.findProperty("almura.convert.${key}")
         if (value != null) {
             systemProperty("almura.convert.${key}", value)
