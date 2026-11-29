@@ -27,6 +27,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.util.datafix.DataFixers;
+import net.minecraft.util.datafix.fixes.BlockStateData;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -47,6 +48,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.UUID;
 
 /**
@@ -89,15 +91,20 @@ final class LegacyWorldConverter {
     private final int target = SharedConstants.getCurrentVersion().dataVersion().version();
     private final Map<String, BlockState> resolved = new HashMap<>();
     // Entities already converted, by UUID: 3.5's saves sometimes held one twice
-    private final Set<UUID> entityIds = new HashSet<>();
+    private final Set<UUID> entityIds;
     private final BlockheadsConversion blockheads = new BlockheadsConversion();
     final CfmConversion cfm = new CfmConversion();
     final Report report = new Report();
     private final IronBackpacksConversion ironBackpacks = new IronBackpacksConversion(this.report);
     private final BuildcraftConversion buildcraft = new BuildcraftConversion();
     private final IronChestConversion ironChests = new IronChestConversion();
-    final SgcraftConversion sgcraft = new SgcraftConversion();
+    final SgcraftConversion sgcraft;
     private final CarpentersBlocksConversion carpenters = new CarpentersBlocksConversion(this.report);
+    private final MalisisDoorsConversion malisisDoors = new MalisisDoorsConversion(this.report);
+    private final Ic2Conversion ic2 = new Ic2Conversion(this.report);
+    private final MocreaturesConversion mocreatures = new MocreaturesConversion();
+    // 3.5's block numbers by name, for vanilla blocks kept by name and metadata (a big door's frame)
+    private @Nullable Map<String, Integer> blockIds;
 
     /**
      * @param blockNames 3.5's block numbers, from its level.dat
@@ -105,9 +112,20 @@ final class LegacyWorldConverter {
      * @param dimension the 26.3 dimension the chunks go to
      */
     LegacyWorldConverter(final Map<Integer, String> blockNames, final Map<Integer, String> customBiomes, final Identifier dimension) {
+        this(blockNames, customBiomes, dimension, null);
+    }
+
+    /**
+     * @param shared another thread's converter for the same world, whose SGCraft (gates and their links reach across regions) and seen
+     *     entities this one shares; its own caches and report are its own
+     */
+    LegacyWorldConverter(final Map<Integer, String> blockNames, final Map<Integer, String> customBiomes, final Identifier dimension,
+        final @Nullable LegacyWorldConverter shared) {
         this.blockNames = blockNames;
         this.customBiomes = customBiomes;
         this.dimension = ResourceKey.create(Registries.DIMENSION, dimension);
+        this.sgcraft = shared != null ? shared.sgcraft : new SgcraftConversion();
+        this.entityIds = shared != null ? shared.entityIds : ConcurrentHashMap.newKeySet();
     }
 
     private record Placed(int x, int y, int z, BlockState state) {
@@ -133,10 +151,12 @@ final class LegacyWorldConverter {
                 // SGCraft's items in any container named as 26.3 names them, for the game's upgrade (its own tile entities' come after)
                 if (!this.sgcraft.handlesTileEntity(tileEntity.getStringOr("id", ""))) {
                     this.sgcraft.preItems(tileEntity, this.sgcraft.legacyDimension());
+                    this.ic2.preItems(tileEntity);
                 }
             }
         }
         this.sgcraft.preItems(level.get("Entities"), this.sgcraft.legacyDimension());
+        this.ic2.preItems(level.get("Entities"));
         this.sgcraft.chunk(chunkX, chunkZ);
 
         // Almura's blocks (and other mods') out, remembered as 26.3 states
@@ -166,7 +186,7 @@ final class LegacyWorldConverter {
                 }
                 if (!state.isAir()) {
                     placed.add(new Placed(i & 15, sectionY * 16 + (i >> 8), (i >> 4) & 15, state));
-                    if (this.cfm.handles(name) && CfmConversion.refreshes(name)) {
+                    if (this.cfm.handles(name) && CfmConversion.refreshes(name) || Ic2Conversion.isCable(state)) {
                         reshape.add(new int[] {i & 15, sectionY * 16 + (i >> 8), (i >> 4) & 15});
                     }
                 }
@@ -195,6 +215,30 @@ final class LegacyWorldConverter {
                 placedAt.put(pack(x, block.y, z), state);
             }
         }
+        // MalisisDoors' door halves each kept half the door's state; forcefield blocks take their axis from the wall around them
+        for (int i = 0; i < placed.size(); i++) {
+            final Placed block = placed.get(i);
+            final int x = chunkX * 16 + block.x, z = chunkZ * 16 + block.z;
+            BlockState state = block.state;
+            if (MalisisDoorsConversion.isDoorHalf(state)) {
+                final boolean lower = state.getValue(net.minecraft.world.level.block.DoorBlock.HALF)
+                    == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER;
+                state = MalisisDoorsConversion.pairHalf(state, placedAt.get(pack(x, block.y + (lower ? 1 : -1), z)));
+            } else if (MalisisDoorsConversion.isForcefield(state)) {
+                final int y = block.y;
+                state = MalisisDoorsConversion.forcefieldAxis(state, (axis, step) -> {
+                    final BlockState next = placedAt.get(pack(x + (axis == net.minecraft.core.Direction.Axis.X ? step : 0),
+                        y + (axis == net.minecraft.core.Direction.Axis.Y ? step : 0), z + (axis == net.minecraft.core.Direction.Axis.Z ? step : 0)));
+                    return next != null && MalisisDoorsConversion.isForcefield(next);
+                });
+            }
+            if (state != block.state) {
+                placed.set(i, new Placed(block.x, block.y, block.z, state));
+            }
+        }
+        for (final Placed block : placed) {
+            placedAt.put(pack(chunkX * 16 + block.x, block.y, chunkZ * 16 + block.z), block.state);
+        }
         final Map<Long, CompoundTag> blockheadsAt = new HashMap<>();
         final Map<Long, CompoundTag> machinesAt = new HashMap<>();
         final Map<Long, CompoundTag> furnitureAt = new HashMap<>();
@@ -204,8 +248,13 @@ final class LegacyWorldConverter {
         final Map<Long, CompoundTag> ironChestsAt = new HashMap<>();
         // SGCraft's 26.3 block entities, made from its 1.12 tile entities (their items through legacyItem), for after the game's upgrade
         final List<CompoundTag> sgcraftBlockEntities = new ArrayList<>();
+        // IC2's machines and cables as Tech Reborn's: their 26.3 block entities, empty
+        final List<CompoundTag> ic2BlockEntities = new ArrayList<>();
         // Carpenter's Blocks' 26.3 block entities, made from its 1.12 tile entities (their items through legacyItem)
         final List<CompoundTag> carpentersBlockEntities = new ArrayList<>();
+        // MalisisDoors' 26.3 block entities, made from its 1.12 tile entities, and where they are
+        final List<CompoundTag> doorBlockEntities = new ArrayList<>();
+        final Set<Long> doorsAt = new HashSet<>();
         final List<Cache> caches = new ArrayList<>();
         final Map<Long, String> storage = new HashMap<>();
         final ListTag tileEntities = new ListTag();
@@ -291,10 +340,30 @@ final class LegacyWorldConverter {
                 } else {
                     this.report.droppedTileEntities.merge(id, 1, Integer::sum);
                 }
+            } else if (this.ic2.handlesTileEntity(id)) {
+                final BlockState block = placedAt.get(pack(x, y, z));
+                final CompoundTag blockEntity = block == null ? null : this.ic2.blockEntity(tileEntity, block);
+                if (blockEntity != null) {
+                    ic2BlockEntities.add(blockEntity);
+                    this.report.tileEntities.merge(id, 1, Integer::sum);
+                } else {
+                    this.report.droppedTileEntities.merge(id, 1, Integer::sum);
+                }
             } else if (this.carpenters.handlesTileEntity(id)) {
                 final BlockState block = placedAt.get(pack(x, y, z));
                 if (block != null && BuiltInRegistries.BLOCK.getKey(block.getBlock()).getNamespace().equals("carpentersblocks")) {
                     carpentersBlockEntities.add(this.carpenters.blockEntity(tileEntity, this::legacyItem));
+                    this.report.tileEntities.merge(id, 1, Integer::sum);
+                } else {
+                    this.report.droppedTileEntities.merge(id, 1, Integer::sum);
+                }
+            } else if (this.malisisDoors.handlesTileEntity(id)) {
+                // On MalisisDoors' blocks, or on a vanilla door, trapdoor or gate (1.12 replaced them; the game's upgrade converts the block)
+                final BlockState block = placedAt.get(pack(x, y, z));
+                final CompoundTag blockEntity = this.malisisDoors.blockEntity(tileEntity, block, this::legacyBlock);
+                if (blockEntity != null) {
+                    doorBlockEntities.add(blockEntity);
+                    doorsAt.add(pack(x, y, z));
                     this.report.tileEntities.merge(id, 1, Integer::sum);
                 } else {
                     this.report.droppedTileEntities.merge(id, 1, Integer::sum);
@@ -321,6 +390,15 @@ final class LegacyWorldConverter {
                     stripForge(entity);
                     entities.add(entity);
                     this.report.tileEntities.merge(id, 1, Integer::sum);
+                } else if (this.mocreatures.handlesEntity(id)) {
+                    // Mo' Creatures' animals and monsters: the port's names and fields, then the game's upgrade
+                    stripForge(entity);
+                    if (this.mocreatures.convert(entity)) {
+                        entities.add(entity);
+                        this.report.mocreatures.merge(entity.getStringOr("id", id), 1, Integer::sum);
+                    } else {
+                        this.report.droppedEntities.merge(id + " (not in the Mo' Creatures port)", 1, Integer::sum);
+                    }
                 } else if ((id.startsWith("minecraft:") || isOldVanillaEntity(id)) && !id.equals("minecraft:falling_block")
                     && !id.equals("FallingSand")) {
                     stripForge(entity);
@@ -417,6 +495,7 @@ final class LegacyWorldConverter {
                 }
                 this.ironBackpacks.convertAll(blockEntity, this::legacyItem);
                 this.carpenters.convertAll(blockEntity);
+                this.malisisDoors.convertAll(blockEntity, this::legacyBlock);
                 this.sgcraft.postItems(blockEntity);
                 this.knownItemsOnly(blockEntity);
             }
@@ -425,7 +504,16 @@ final class LegacyWorldConverter {
             blockEntities.add(cache.tag);
         }
         blockEntities.addAll(sgcraftBlockEntities);
+        blockEntities.addAll(ic2BlockEntities);
         blockEntities.addAll(carpentersBlockEntities);
+        blockEntities.addAll(doorBlockEntities);
+        // MalisisDoors' blocks that hold a block entity but had no 1.12 tile entity (the hi-tech door) get one with their default settings
+        for (final Placed block : placed) {
+            final int x = chunkX * 16 + block.x, z = chunkZ * 16 + block.z;
+            if (!doorsAt.contains(pack(x, block.y, z)) && this.malisisDoors.handlesState(block.state) && this.malisisDoors.holdsDoor(block.state)) {
+                blockEntities.add(MalisisDoorsConversion.defaultBlockEntity(new BlockPos(x, block.y, z)));
+            }
+        }
         // Furniture whose 1.12 block kept nothing gets its 26.3 block entity, so what ticks or draws from one has it from the start
         for (final Placed block : placed) {
             final int x = chunkX * 16 + block.x, z = chunkZ * 16 + block.z;
@@ -444,6 +532,7 @@ final class LegacyWorldConverter {
         final ListTag upgradedEntities = upgraded.getListOrEmpty("entities");
         upgradedEntities.forEach(tag -> this.ironBackpacks.convertAll(tag, this::legacyItem));
         upgradedEntities.forEach(this.carpenters::convertAll);
+        upgradedEntities.forEach(tag -> this.malisisDoors.convertAll(tag, this::legacyBlock));
         upgradedEntities.forEach(this.sgcraft::postItems);
         upgradedEntities.removeIf(tag -> tag instanceof final CompoundTag entity && entity.getStringOr("id", "").equals("minecraft:item")
             && !this.known(entity.getCompoundOrEmpty("Item")));
@@ -516,11 +605,13 @@ final class LegacyWorldConverter {
         stripForge(player);
         PLAYER_PLACES.forEach(player::remove);
         this.sgcraft.preItems(player, player.getIntOr("Dimension", 0));
+        this.ic2.preItems(player);
 
         final CompoundTag upgraded = DataFixTypes.PLAYER.update(this.fixer, player, NbtUtils.getDataVersion(player, 1343), this.target);
         this.sgcraft.postItems(upgraded);
         this.ironBackpacks.convertAll(upgraded, this::legacyItem);
         this.carpenters.convertAll(upgraded);
+        this.malisisDoors.convertAll(upgraded, this::legacyBlock);
         this.knownItemsOnly(upgraded.getList("Inventory"));
         this.knownItemsOnly(upgraded.getList("EnderItems"));
         upgraded.getCompound("equipment").ifPresent(equipment -> {
@@ -739,6 +830,24 @@ final class LegacyWorldConverter {
             this.report.converted.merge(name, 1, Integer::sum);
             return state;
         }
+        if (this.malisisDoors.handles(name)) {
+            final BlockState state = this.malisisDoors.state(name, meta);
+            if (state == null) {
+                this.report.unmapped.merge(name + " (not in MalisisDoors 26.3)", 1, Integer::sum);
+                return Blocks.AIR.defaultBlockState();
+            }
+            this.report.converted.merge(name, 1, Integer::sum);
+            return state;
+        }
+        if (this.ic2.handles(name)) {
+            final BlockState state = this.ic2.state(name, meta, tileEntity);
+            if (state == null) {
+                this.report.unmapped.merge(name + "@" + meta + " (no Tech Reborn match)", 1, Integer::sum);
+                return Blocks.AIR.defaultBlockState();
+            }
+            this.report.converted.merge(name, 1, Integer::sum);
+            return state;
+        }
         if (this.buildcraft.handles(name)) {
             final BlockState state = this.buildcraft.state(name, meta);
             if (state == null) {
@@ -761,6 +870,29 @@ final class LegacyWorldConverter {
         }
         this.report.converted.merge(name, 1, Integer::sum);
         return withMeta(name, base, meta);
+    }
+
+    /**
+     * A 1.12 block kept by its name and metadata (a big door's frame, a custom door's materials) as its 26.3 state: vanilla's through the
+     * game's own upgrade of 1.12's block numbers, the rest as the chunk's blocks are converted. Air when 4.0 has no such block.
+     */
+    BlockState legacyBlock(final String name, final int meta) {
+        if (!name.startsWith("minecraft:")) {
+            return this.state(name, meta, null);
+        }
+        if (this.blockIds == null) {
+            final Map<String, Integer> ids = new HashMap<>();
+            this.blockNames.forEach((id, blockName) -> ids.put(blockName, id));
+            this.blockIds = ids;
+        }
+        final Integer id = this.blockIds.get(name);
+        if (id == null) {
+            return Blocks.AIR.defaultBlockState();
+        }
+        // 1.12's number and metadata as the flattened state (1.13, data version 1451), then the game's fixes since
+        final Dynamic<?> flattened = BlockStateData.getTag((id << 4) | (meta & 15));
+        final Dynamic<?> upgraded = this.fixer.update(References.BLOCK_STATE, flattened, 1451, this.target);
+        return BlockState.CODEC.parse(upgraded).result().orElse(Blocks.AIR.defaultBlockState());
     }
 
     private BlockState almura(final String name) {
@@ -910,7 +1042,11 @@ final class LegacyWorldConverter {
         stack.putShort("Damage", legacy.getShortOr("Damage", (short) 0));
         legacy.getCompound("tag").ifPresent(tag -> stack.put("tag", tag.copy()));
         this.sgcraft.preItems(stack, this.sgcraft.legacyDimension());
+        this.ic2.preItems(stack);
         final Tag upgraded = this.fixer.update(References.ITEM_STACK, new Dynamic<>(NbtOps.INSTANCE, (Tag) stack), 1343, this.target).getValue();
+        if (upgraded instanceof final CompoundTag renamed) {
+            this.malisisDoors.convertAll(renamed, this::legacyBlock);
+        }
         if (!(upgraded instanceof final CompoundTag item) || !BuiltInRegistries.ITEM.containsKey(Identifier.parse(item.getStringOr("id", "minecraft:air")))) {
             this.report.lostItems.merge(legacy.getStringOr("id", "?"), 1, Integer::sum);
             return null;
@@ -927,6 +1063,7 @@ final class LegacyWorldConverter {
         final CompoundTag stack = legacy.copy();
         stripForge(stack);
         this.sgcraft.preItems(stack, this.sgcraft.legacyDimension());
+        this.ic2.preItems(stack);
         final Tag upgraded = this.fixer.update(References.ITEM_STACK, new Dynamic<>(NbtOps.INSTANCE, (Tag) stack), 1343, this.target).getValue();
         if (!(upgraded instanceof final CompoundTag item)) {
             this.report.lostItems.merge(legacy.getStringOr("id", "?"), 1, Integer::sum);
@@ -934,6 +1071,7 @@ final class LegacyWorldConverter {
         }
         this.sgcraft.postItems(item);
         this.ironBackpacks.convertAll(item, this::legacyItem);
+        this.malisisDoors.convertAll(item, this::legacyBlock);
         if (!BuiltInRegistries.ITEM.containsKey(Identifier.parse(item.getStringOr("id", "minecraft:air")))) {
             this.report.lostItems.merge(legacy.getStringOr("id", "?"), 1, Integer::sum);
             return null;
@@ -1088,6 +1226,39 @@ final class LegacyWorldConverter {
         final Map<String, Integer> placed = new TreeMap<>(), tileEntities = new TreeMap<>(), droppedTileEntities = new TreeMap<>();
         final Map<String, Integer> droppedEntities = new TreeMap<>(), lostItems = new TreeMap<>(), statuses = new TreeMap<>();
         final Map<String, String> guessed = new TreeMap<>();
+        // IC2's items given Tech Reborn's or vanilla's names (by count)
+        final Map<String, Integer> ic2Items = new TreeMap<>();
+        // Mo' Creatures' entities brought forward, by their 26.3 names
+        final Map<String, Integer> mocreatures = new TreeMap<>();
+
+        /**
+         * Adds another thread's report to this one.
+         */
+        void merge(final Report other) {
+            this.chunks += other.chunks;
+            this.unplaced += other.unplaced;
+            this.cacheItems += other.cacheItems;
+            this.crateItems += other.crateItems;
+            this.biomeCells += other.biomeCells;
+            this.reshaped += other.reshaped;
+            this.backpacks += other.backpacks;
+            this.backpackUpgrades += other.backpackUpgrades;
+            this.carpentersSlopes += other.carpentersSlopes;
+            this.playersInPlace += other.playersInPlace;
+            this.playersAtSpawn += other.playersAtSpawn;
+            this.equippedBackpacks += other.equippedBackpacks;
+            if (this.crateSample == null) {
+                this.crateSample = other.crateSample;
+            }
+            for (final var maps : List.of(List.of(this.converted, other.converted), List.of(this.unmapped, other.unmapped),
+                List.of(this.replaced, other.replaced), List.of(this.placed, other.placed), List.of(this.tileEntities, other.tileEntities),
+                List.of(this.droppedTileEntities, other.droppedTileEntities), List.of(this.droppedEntities, other.droppedEntities),
+                List.of(this.lostItems, other.lostItems), List.of(this.statuses, other.statuses), List.of(this.ic2Items, other.ic2Items),
+                List.of(this.mocreatures, other.mocreatures))) {
+                maps.get(1).forEach((key, count) -> maps.get(0).merge(key, count, Integer::sum));
+            }
+            this.guessed.putAll(other.guessed);
+        }
 
         /**
          * The report of a players conversion (the chunk counts mean nothing there).
@@ -1096,6 +1267,7 @@ final class LegacyWorldConverter {
             return "Players kept where they were: " + this.playersInPlace + ", put at the spawn: " + this.playersAtSpawn
                 + "\nIron Backpacks converted: " + this.backpacks + " backpacks, " + this.backpackUpgrades + " upgrades"
                 + ", equipped moved into players' inventories: " + this.equippedBackpacks
+                + "\nIC2 items as Tech Reborn's: " + this.ic2Items
                 + "\nItems lost (4.0 has none): " + this.lostItems;
         }
 
@@ -1114,11 +1286,14 @@ final class LegacyWorldConverter {
                 .append("\nIron Backpacks converted: ").append(this.backpacks).append(" backpacks, ").append(this.backpackUpgrades).append(" upgrades")
                 .append(", equipped moved into players' inventories: ").append(this.equippedBackpacks)
                 .append("\nCarpenter's slope items given their slope: ").append(this.carpentersSlopes)
+                .append("\nIC2 items as Tech Reborn's: ").append(this.ic2Items)
                 .append("\nItems lost (4.0 has none): ").append(this.lostItems)
                 .append("\nTile entities left out: ").append(this.droppedTileEntities)
+                .append("\nMo' Creatures entities brought forward: ").append(this.mocreatures.values().stream().mapToInt(Integer::intValue).sum())
+                .append(' ').append(this.mocreatures)
                 .append("\nEntities left out: ").append(this.droppedEntities)
                 .append("\nCustom biome cells: ").append(this.biomeCells)
-                .append("\nFurniture reshaped from its neighbours on first load: ").append(this.reshaped);
+                .append("\nFurniture and cables reshaped from their neighbours on first load: ").append(this.reshaped);
             return out.toString();
         }
     }
