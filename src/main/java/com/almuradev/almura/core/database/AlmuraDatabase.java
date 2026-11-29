@@ -128,6 +128,12 @@ public final class AlmuraDatabase {
     }
 
     /**
+     * H2 settings that keep it from compacting the file, on close or while it runs: its compaction moves the file's chunks, and
+     * twice left the database at a much older version.
+     */
+    public static final String H2_NO_COMPACTION = ";MAX_COMPACT_TIME=0;AUTO_COMPACT_FILL_RATE=0";
+
+    /**
      * Closes the connection, once what was asked before has run (the server stopping).
      */
     public static void close() {
@@ -176,7 +182,8 @@ public final class AlmuraDatabase {
                 throw new SQLException("Couldn't make the folder for " + file, e);
             }
             where = file.toString();
-            opened = new Driver().connect("jdbc:h2:file:" + where, properties);
+            // No compaction: H2 2.3's compaction on close has twice left the file at an old version (the stores lost)
+            opened = new Driver().connect("jdbc:h2:file:" + where + H2_NO_COMPACTION, properties);
         }
         if (opened == null) {
             throw new SQLException("The " + dialect + " driver didn't take " + where);

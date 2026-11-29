@@ -7,6 +7,7 @@
  */
 package com.almuradev.almura.legacy;
 
+import com.almuradev.almura.core.database.AlmuraDatabase;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -96,7 +97,8 @@ final class LegacyMarketConversion {
         final Properties properties = new Properties();
         properties.setProperty("user", "sa");
         properties.setProperty("password", "");
-        final Connection connection = new org.h2.Driver().connect("jdbc:h2:file:" + file.substring(0, file.length() - ".mv.db".length()), properties);
+        final Connection connection = new org.h2.Driver().connect("jdbc:h2:file:" + file.substring(0, file.length() - ".mv.db".length())
+            + AlmuraDatabase.H2_NO_COMPACTION, properties);
         for (final String schema : new String[] {"/almura/database/store.sql", "/almura/database/exchange.sql"}) {
             try (InputStream in = LegacyMarketConversion.class.getResourceAsStream(schema); Statement statement = connection.createStatement()) {
                 if (in == null) {
