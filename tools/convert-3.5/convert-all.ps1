@@ -40,6 +40,8 @@ $Baseline = Join-Path $Server 'almura-convert-baseline'
 $Java = 'C:\Program Files\Eclipse Adoptium\jdk-25.0.4.101-hotspot'
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 # The stores and exchanges database before any 3.5 data: the base for -SaveBaseline when the base has none yet
+# Regions converted at once (about 2 GB of memory each)
+$ConvertThreads = 8
 $CleanDatabase = Join-Path $Server 'almura-convert-backups\20261122-192842\markets\almura.mv.db'
 
 # Mods whose blocks, items and entities are converted: their jars are copied from <server>\mods into runs\convert-mods each run,
@@ -102,7 +104,7 @@ function Set-ServerProperty([string]$key, [string]$value) {
 # Runs the converter (./gradlew convertWorld) with the given -Palmura.convert.* options, its progress as a bar every 15 seconds
 function Invoke-Converter([string]$label, [hashtable]$props, [int]$stepIndex, [int]$stepCount) {
     Remove-Item $ProgressFile -ErrorAction SilentlyContinue
-    $options = [ordered]@{ from = $Legacy; to = $Target; progress = $ProgressFile }
+    $options = [ordered]@{ from = $Legacy; to = $Target; progress = $ProgressFile; threads = $ConvertThreads }
     foreach ($key in $props.Keys) { $options[$key] = $props[$key] }
     $arguments = @('convertWorld', '--console=plain')
     foreach ($key in $options.Keys) {
@@ -199,16 +201,20 @@ function Invoke-CustomNpcs {
     if ($LASTEXITCODE -ne 0) { throw "CustomNPCs failed (exit $LASTEXITCODE)" }
 }
 
-# SGCraft's addresses for 3.5's worlds: Orilla's gates are a chunk apart, so its address cells are one chunk
+# SGCraft's addresses for 3.5's worlds: 3.5's gates stand a chunk apart, so their worlds' address cells are one chunk. SGCraft records a
+# world's layout the first time the world loads, so this has to be set before the base world is made (see -PrepareBaseline)
+$SgcraftOneChunkWorlds = @('minecraft:overworld', 'terraincontrol:orilla', 'terraincontrol:asgard')
 function Set-SgcraftConfig {
     $file = Join-Path $Server 'config\sgcraft-server.json'
     $config = [pscustomobject]@{}
     if (Test-Path $file) { $config = Get-Content $file -Raw | ConvertFrom-Json }
     if (-not $config.addresses) { $config | Add-Member -NotePropertyName addresses -NotePropertyValue ([pscustomobject]@{}) -Force }
     if (-not $config.addresses.worlds) { $config.addresses | Add-Member -NotePropertyName worlds -NotePropertyValue ([pscustomobject]@{}) -Force }
-    $config.addresses.worlds | Add-Member -NotePropertyName 'terraincontrol:orilla' -NotePropertyValue ([pscustomobject]@{ cell_chunks = 1 }) -Force
+    foreach ($world in $SgcraftOneChunkWorlds) {
+        $config.addresses.worlds | Add-Member -NotePropertyName $world -NotePropertyValue ([pscustomobject]@{ cell_chunks = 1 }) -Force
+    }
     [System.IO.File]::WriteAllText($file, ($config | ConvertTo-Json -Depth 20), $Utf8)
-    Write-Host "  $file`: terraincontrol:orilla cell_chunks = 1"
+    Write-Host "  $file`: cell_chunks = 1 for $($SgcraftOneChunkWorlds -join ', ')"
 }
 
 # 3.5's player names into 4.0's usercache.json, so exchange sellers and the like show by name; 4.0's own entries are kept, last
@@ -234,6 +240,18 @@ function Merge-UserCache {
     Write-Host "  $($added.Count) 3.5 names added, $($current.Count) kept"
 }
 
+# 3.5's worlds that must load while the base world is made, so SGCraft records their symbol and address layout (Sponge's
+# load-on-startup is turned on for that one start, then back off)
+$BaselineWorlds = @('terraincontrol\asgard')
+function Set-LoadOnStartup([string]$world, [bool]$load) {
+    $file = Join-Path $Server "config\sponge\worlds\$world.conf"
+    if (-not (Test-Path $file)) { Write-Host "  $file isn't there" -ForegroundColor Yellow; return }
+    $text = [System.IO.File]::ReadAllText($file)
+    $text = $text -replace 'load-on-startup=(true|false)', "load-on-startup=$($load.ToString().ToLowerInvariant())"
+    [System.IO.File]::WriteAllText($file, $text, $Utf8)
+    Write-Host "  $world`: load-on-startup=$($load.ToString().ToLowerInvariant())"
+}
+
 function Set-LevelName {
     Set-ServerProperty 'level-name' $WorldName
     Write-Host "  server.properties: level-name=$WorldName"
@@ -249,10 +267,15 @@ if ($PrepareBaseline) {
     $properties = Get-Content (Join-Path $Server 'server.properties')
     $current = ($properties | Where-Object { $_ -match '^level-name=' }) -replace '^level-name=', ''
     $source = Join-Path $Server $current
+    # The level being remade has nothing to copy: the saved base world's
+    if (-not (Test-Path (Join-Path $source 'datapacks'))) { $source = Join-Path $Baseline $WorldName }
     foreach ($folder in @('datapacks', 'serverconfig')) {
         if (Test-Path (Join-Path $source $folder)) { Copy-Item -Recurse (Join-Path $source $folder) $Target }
     }
     Set-ServerProperty 'level-name' $WorldName
+    # SGCraft's address layouts and symbols are recorded as the worlds first load: set them up for that start
+    Set-SgcraftConfig
+    foreach ($world in $BaselineWorlds) { Set-LoadOnStartup $world $true }
     Write-Host "Made $Target with $current's datapacks and serverconfig; level-name=$WorldName (was $current)."
     Write-Host 'Now start the server once so it generates the world, stop it, then run: .\convert-all.ps1 -SaveBaseline'
     return
@@ -271,6 +294,7 @@ if ($SaveBaseline) {
     if (-not (Test-Path (Join-Path $Baseline 'almura.mv.db'))) {
         Copy-Item $CleanDatabase (Join-Path $Baseline 'almura.mv.db')
     }
+    foreach ($world in $BaselineWorlds) { Set-LoadOnStartup $world $false }
     Write-Host "Saved $Target as the base world in $Baseline."
     return
 }

@@ -44,8 +44,7 @@ The base is kept in `C:\NeoSpongeSrv\almura-convert-baseline` with a clean store
 | UserCache | 3.5's player names into `usercache.json` |
 | LevelName | `level-name=Dakara` |
 
-Each world's regions convert on several threads at once: half the processor's threads by default (12 on this PC), about 2 GB of
-memory each. `-Palmura.convert.threads=<n>` in `Invoke-Converter` sets another number.
+Each world's regions convert on 8 threads at once, about 2 GB of memory each (`$ConvertThreads` in `convert-all.ps1`).
 
 Reports and the 4.0 files each step replaced go to `C:\NeoSpongeSrv\almura-convert-backups\<time>\`; the script's logs to
 `C:\NeoSpongeSrv\almura-convert-logs\<time>\`.
