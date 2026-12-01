@@ -22,6 +22,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -107,6 +108,20 @@ public final class CacheBlock extends HorizontalDirectionalBlock implements Enti
     @Override
     public @Nullable BlockEntity newBlockEntity(final BlockPos pos, final BlockState state) {
         return new CacheBlockEntity(pos, state);
+    }
+
+    /**
+     * Picking a cache (middle click) in creative copies what's in it, as 3.5's did, without Ctrl (vanilla's way to copy a block's data). In
+     * survival the pick finds a cache in the inventory, so the contents aren't added there.
+     */
+    @Override
+    public ItemStack getCloneItemStack(final LevelReader level, final BlockPos pos, final BlockState state, final boolean includeData,
+        final Player player) {
+        final ItemStack stack = super.getCloneItemStack(level, pos, state, includeData, player);
+        if (!includeData && player.hasInfiniteMaterials() && level.getBlockEntity(pos) instanceof final CacheBlockEntity cache) {
+            stack.applyComponents(cache.collectComponents());
+        }
+        return stack;
     }
 
     // ---- Right click
