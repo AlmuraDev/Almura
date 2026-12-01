@@ -102,6 +102,7 @@ final class LegacyWorldConverter {
     private final CarpentersBlocksConversion carpenters = new CarpentersBlocksConversion(this.report);
     private final MalisisDoorsConversion malisisDoors = new MalisisDoorsConversion(this.report);
     private final Ic2Conversion ic2 = new Ic2Conversion(this.report);
+    private final EnergyConvertersConversion energyConverters = new EnergyConvertersConversion(this.report);
     private final MocreaturesConversion mocreatures = new MocreaturesConversion();
     // 3.5's block numbers by name, for vanilla blocks kept by name and metadata (a big door's frame)
     private @Nullable Map<String, Integer> blockIds;
@@ -152,11 +153,13 @@ final class LegacyWorldConverter {
                 if (!this.sgcraft.handlesTileEntity(tileEntity.getStringOr("id", ""))) {
                     this.sgcraft.preItems(tileEntity, this.sgcraft.legacyDimension());
                     this.ic2.preItems(tileEntity);
+                    this.energyConverters.preItems(tileEntity);
                 }
             }
         }
         this.sgcraft.preItems(level.get("Entities"), this.sgcraft.legacyDimension());
         this.ic2.preItems(level.get("Entities"));
+        this.energyConverters.preItems(level.get("Entities"));
         this.sgcraft.chunk(chunkX, chunkZ);
 
         // Almura's blocks (and other mods') out, remembered as 26.3 states
@@ -250,6 +253,8 @@ final class LegacyWorldConverter {
         final List<CompoundTag> sgcraftBlockEntities = new ArrayList<>();
         // IC2's machines and cables as Tech Reborn's: their 26.3 block entities, empty
         final List<CompoundTag> ic2BlockEntities = new ArrayList<>();
+        // Energy Converters' 26.3 block entities (the bridge's energy)
+        final List<CompoundTag> energyBlockEntities = new ArrayList<>();
         // Carpenter's Blocks' 26.3 block entities, made from its 1.12 tile entities (their items through legacyItem)
         final List<CompoundTag> carpentersBlockEntities = new ArrayList<>();
         // MalisisDoors' 26.3 block entities, made from its 1.12 tile entities, and where they are
@@ -336,6 +341,15 @@ final class LegacyWorldConverter {
                     if (blockEntity != null) {
                         sgcraftBlockEntities.add(blockEntity);
                     }
+                    this.report.tileEntities.merge(id, 1, Integer::sum);
+                } else {
+                    this.report.droppedTileEntities.merge(id, 1, Integer::sum);
+                }
+            } else if (this.energyConverters.handlesTileEntity(id)) {
+                final BlockState block = placedAt.get(pack(x, y, z));
+                final CompoundTag blockEntity = block == null ? null : this.energyConverters.blockEntity(tileEntity, block);
+                if (blockEntity != null) {
+                    energyBlockEntities.add(blockEntity);
                     this.report.tileEntities.merge(id, 1, Integer::sum);
                 } else {
                     this.report.droppedTileEntities.merge(id, 1, Integer::sum);
@@ -478,6 +492,14 @@ final class LegacyWorldConverter {
                     chest.putInt("Progress", machine.getIntOr("Progress", 0));
                     chest.putInt("Selected", machine.getIntOr("Selected", 0));
                     chest.putBoolean("Started", machine.getBooleanOr("Started", false));
+                    // The wash plant's water (a 1.12 fluid tank) and power (IC2's EU, kept as 4.0's units one for one)
+                    final CompoundTag water = machine.getCompoundOrEmpty("Water");
+                    if (water.getStringOr("FluidName", "").equals("water")) {
+                        chest.putInt("Water", water.getIntOr("Amount", 0));
+                    }
+                    if (machine.contains("energy")) {
+                        chest.putInt("Energy", (int) machine.getDoubleOr("energy", 0));
+                    }
                 }
                 final CompoundTag legacy = blockheadsAt.get(at);
                 if (legacy != null) {
@@ -505,6 +527,7 @@ final class LegacyWorldConverter {
         }
         blockEntities.addAll(sgcraftBlockEntities);
         blockEntities.addAll(ic2BlockEntities);
+        blockEntities.addAll(energyBlockEntities);
         blockEntities.addAll(carpentersBlockEntities);
         blockEntities.addAll(doorBlockEntities);
         // MalisisDoors' blocks that hold a block entity but had no 1.12 tile entity (the hi-tech door) get one with their default settings
@@ -606,6 +629,7 @@ final class LegacyWorldConverter {
         PLAYER_PLACES.forEach(player::remove);
         this.sgcraft.preItems(player, player.getIntOr("Dimension", 0));
         this.ic2.preItems(player);
+        this.energyConverters.preItems(player);
 
         final CompoundTag upgraded = DataFixTypes.PLAYER.update(this.fixer, player, NbtUtils.getDataVersion(player, 1343), this.target);
         this.sgcraft.postItems(upgraded);
@@ -674,7 +698,7 @@ final class LegacyWorldConverter {
 
     // 3.5's machines' block entities, by their 3.5 ids
     private static final Set<String> MACHINES = Set.of("almura:machine/seed_processor", "almura:machine/kitchen_slicer",
-        "almura:machine/kitchen_grinder");
+        "almura:machine/kitchen_grinder", "almura:machine/washplant");
 
     /**
      * A 1.12 tile entity whose items Forge kept in an item handler ({@code Size}, {@code Items}), as a 1.12 chest, so the game's upgrade
@@ -834,6 +858,15 @@ final class LegacyWorldConverter {
             final BlockState state = this.malisisDoors.state(name, meta);
             if (state == null) {
                 this.report.unmapped.merge(name + " (not in MalisisDoors 26.3)", 1, Integer::sum);
+                return Blocks.AIR.defaultBlockState();
+            }
+            this.report.converted.merge(name, 1, Integer::sum);
+            return state;
+        }
+        if (this.energyConverters.handles(name)) {
+            final BlockState state = this.energyConverters.state(name, meta);
+            if (state == null) {
+                this.report.unmapped.merge(name + "@" + meta + " (not in the Energy Converters port)", 1, Integer::sum);
                 return Blocks.AIR.defaultBlockState();
             }
             this.report.converted.merge(name, 1, Integer::sum);
@@ -1043,6 +1076,7 @@ final class LegacyWorldConverter {
         legacy.getCompound("tag").ifPresent(tag -> stack.put("tag", tag.copy()));
         this.sgcraft.preItems(stack, this.sgcraft.legacyDimension());
         this.ic2.preItems(stack);
+        this.energyConverters.preItems(stack);
         final Tag upgraded = this.fixer.update(References.ITEM_STACK, new Dynamic<>(NbtOps.INSTANCE, (Tag) stack), 1343, this.target).getValue();
         if (upgraded instanceof final CompoundTag renamed) {
             this.malisisDoors.convertAll(renamed, this::legacyBlock);
@@ -1064,6 +1098,7 @@ final class LegacyWorldConverter {
         stripForge(stack);
         this.sgcraft.preItems(stack, this.sgcraft.legacyDimension());
         this.ic2.preItems(stack);
+        this.energyConverters.preItems(stack);
         final Tag upgraded = this.fixer.update(References.ITEM_STACK, new Dynamic<>(NbtOps.INSTANCE, (Tag) stack), 1343, this.target).getValue();
         if (!(upgraded instanceof final CompoundTag item)) {
             this.report.lostItems.merge(legacy.getStringOr("id", "?"), 1, Integer::sum);

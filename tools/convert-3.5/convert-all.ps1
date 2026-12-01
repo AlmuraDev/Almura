@@ -47,7 +47,7 @@ $CleanDatabase = Join-Path $Server 'almura-convert-backups\20261122-192842\marke
 # Mods whose blocks, items and entities are converted: their jars are copied from <server>\mods into runs\convert-mods each run,
 # by the start of their file names. Add a mod here when its conversion is added.
 $ConvertMods = @('balm', 'buildcraft', 'carpentersblocks', 'cfm', 'cookingforblockheads', 'farmingforblockheads', 'ironbackpacks',
-    'ironchest', 'malisisdoors', 'mocreatures', 'sgcraft', 'techreborn', 'customnpcs')
+    'ironchest', 'malisisdoors', 'mocreatures', 'sgcraft', 'techreborn', 'customnpcs', 'energyconverters')
 
 # The steps, in order. Kind: world (a 3.5 world's regions; World = its folder, or the main world's name; Props = more converter
 # options for it), gradle (other converter options), task (a function below).

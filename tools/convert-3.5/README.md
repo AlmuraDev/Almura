@@ -53,7 +53,7 @@ Reports and the 4.0 files each step replaced go to `C:\NeoSpongeSrv\almura-conve
 
 Vanilla, Almura's content, MrCrayfish's Furniture, Cooking and Farming for Blockheads, Iron Backpacks, Iron Chests, BuildCraft, SGCraft,
 Carpenter's Blocks, MalisisDoors, Mo' Creatures' animals and monsters, IC2's ores, storage blocks, rubber trees and common items (as Tech
-Reborn's), CustomNPCs, players, stores and exchanges. The converter is `src\test\java\com\almuradev\almura\legacy\`; each mod has its own
+Reborn's, and in Orilla its machines and cables), Energy Converters, Almura's wash plant, CustomNPCs, players, stores and exchanges. The converter is `src\test\java\com\almuradev\almura\legacy\`; each mod has its own
 class there.
 
 ## Adding a mod
