@@ -11,6 +11,7 @@ import com.almuradev.almura.Almura;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
@@ -19,8 +20,12 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import net.neoforged.neoforge.registries.RegisterEvent;
+import net.neoforged.neoforge.transfer.item.VanillaContainerWrapper;
+import net.neoforged.neoforge.transfer.item.WorldlyContainerWrapper;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Collection;
@@ -68,6 +73,10 @@ public final class Machines {
      */
     public static void registerBlocks(final RegisterEvent.RegisterHelper<Block> helper) {
         for (final MachineType type : MachineType.values()) {
+            // A machine whose mod isn't loaded (the wash plant without Tech Reborn) isn't registered at all
+            if (!type.available()) {
+                continue;
+            }
             BlockBehaviour.Properties properties = BlockBehaviour.Properties.of().setId(ResourceKey.create(Registries.BLOCK, type.id()))
                 .strength(3.5f, 10f).mapColor(MapColor.METAL).sound(SoundType.METAL);
             if (type.customModel()) {
@@ -90,6 +99,35 @@ public final class Machines {
             helper.register(id, item);
             addToTab.accept(TAB, item);
         }
+    }
+
+    /**
+     * The working sounds of the machines that have one (the wash plant's), for the machines that are there.
+     */
+    public static void registerSounds(final RegisterEvent.RegisterHelper<SoundEvent> helper) {
+        for (final MachineType type : MachineType.values()) {
+            final Identifier sound = type.sound();
+            if (sound != null && type.available()) {
+                helper.register(sound, SoundEvent.createVariableRangeEvent(sound));
+            }
+        }
+    }
+
+    /**
+     * Pipes and hoppers of any mod reach the machines' slots through NeoForge's item capability, by side as hoppers do (input on the left,
+     * output on the right, seen from the front). Pipes fill the wash plant's water tank (NeoForge's fluids), and Tech Reborn's cables and
+     * generators power it (NeoForge's energy); BuildCraft's engines too when BuildCraft is loaded ({@link MachinesMj}). Machines without water
+     * or power show neither.
+     */
+    public static void onRegisterCapabilities(final RegisterCapabilitiesEvent event) {
+        if (blockEntityType == null) {
+            return;
+        }
+        event.registerBlockEntity(Capabilities.Item.BLOCK, blockEntityType,
+            (machine, side) -> side == null ? VanillaContainerWrapper.of(machine) : new WorldlyContainerWrapper(machine, side));
+        event.registerBlockEntity(Capabilities.Fluid.BLOCK, blockEntityType, (machine, side) -> machine.waterHandler());
+        event.registerBlockEntity(Capabilities.Energy.BLOCK, blockEntityType, (machine, side) -> machine.energyHandler());
+        MachinesMj.register(event);
     }
 
     public static void registerBlockEntityType(final RegisterEvent.RegisterHelper<BlockEntityType<?>> helper) {

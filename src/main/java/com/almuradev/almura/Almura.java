@@ -20,6 +20,7 @@ import com.almuradev.almura.feature.exchange.server.ServerExchange;
 import com.almuradev.almura.feature.guide.server.ServerGuide;
 import com.almuradev.almura.feature.hud.server.ServerBiomeNames;
 import com.almuradev.almura.feature.hud.server.ServerHud;
+import com.almuradev.almura.feature.machine.Machines;
 import com.almuradev.almura.feature.membership.server.ServerMemberships;
 import com.almuradev.almura.feature.menu.ingame.server.ServerFeatures;
 import com.almuradev.almura.feature.moc.MocDrops;
@@ -59,6 +60,7 @@ public final class Almura {
         AlmuraNetwork.register(modBus);
         // Hoppers and pipes reach the caches
         modBus.addListener(Caches::onRegisterCapabilities);
+        modBus.addListener(Machines::onRegisterCapabilities);
         // What the server does for Almura's players: the HUD's data, notifications
         NeoForge.EVENT_BUS.register(new ServerHud());
         // Cutting a fruit tree's log fells the whole tree, as on 3.5

@@ -10,6 +10,7 @@ package com.almuradev.almura.feature.machine.client;
 import com.almuradev.almura.Almura;
 import com.almuradev.almura.feature.machine.ProcessingBlockEntity;
 import com.almuradev.almura.feature.machine.ProcessingMenu;
+import com.almuradev.almura.feature.machine.recipe.WashPlantRecipes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -20,14 +21,23 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import org.jspecify.annotations.Nullable;
 
+import java.text.DecimalFormat;
+
 /**
- * A processing machine's screen, as 3.5's {@code ProcessingGui} on its texture: the power meter on the left (always full: 4.0's machines need
- * no power), what the machine will make in the middle (with arrows to pick the output when the input has more than one recipe, and Start /
- * Stop below on the kitchen machines), and the progress icon between the input slot above and the output slot below. Client only.
+ * A processing machine's screen, as 3.5's {@code ProcessingGui} on its texture: the power meter on the left (full on machines that need no
+ * power), what the machine will make in the middle (with arrows to pick the output when the input has more than one recipe, and Start /
+ * Stop below on the kitchen machines), and the progress icon between the input slot above and the output slot below. The wash plant's
+ * (from the Paydirt one) also has a water bucket slot above an emptied-bucket slot on the left of a water gauge, with the output picker in
+ * the top left. Client only.
  */
 public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMenu> {
 
     private static final Identifier BACKGROUND = Identifier.fromNamespaceAndPath(Almura.ID, "textures/gui/machine/seed_processor.png");
+    private static final Identifier WATER_BACKGROUND = Identifier.fromNamespaceAndPath(Almura.ID, "textures/gui/machine/washplant.png");
+    // Water gauge: the inside of the gauge frame, filled from the bottom with the sprite at (196, 0), its tick marks on the background's
+    private static final int WATER_FRAME_X = 82, WATER_FRAME_Y = 20, WATER_FRAME_WIDTH = 17, WATER_FRAME_HEIGHT = 52;
+    private static final int WATER_X = 86, WATER_BOTTOM = 71, WATER_WIDTH = 12, WATER_HEIGHT = 47, WATER_U = 196, WATER_V = 0;
+    private static final DecimalFormat CHANCE = new DecimalFormat("0.##");
     // Power meter: frame on the background, fill sprite at (208, 0)
     private static final int ENERGY_FRAME_X = 18, ENERGY_FRAME_Y = 40, ENERGY_FRAME_WIDTH = 32, ENERGY_FRAME_HEIGHT = 17;
     private static final int ENERGY_X = 22, ENERGY_Y = 44, ENERGY_WIDTH = 24, ENERGY_HEIGHT = 9, ENERGY_U = 208, ENERGY_V = 0;
@@ -35,6 +45,8 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
     private static final int PROGRESS_X = 124, PROGRESS_Y = 38, PROGRESS_WIDTH = 20, PROGRESS_HEIGHT = 19, PROGRESS_U = 176, PROGRESS_V = 0;
     // The output selector around the preview, and Start / Stop below it
     private static final int ARROW_Y = 24, PREVIOUS_X = 60, NEXT_X = 104, ARROW_WIDTH = 12, ARROW_HEIGHT = 20;
+    // Machines that use water: the picker in the top left
+    private static final int WATER_ARROW_Y = 17, WATER_PREVIOUS_X = 10, WATER_NEXT_X = 42;
     private static final int START_X = 62, START_Y = 50, START_WIDTH = 52, START_HEIGHT = 20;
     private static final int LABEL_COLOUR = 0xFF404040;
 
@@ -47,10 +59,12 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
     @Override
     protected void init() {
         super.init();
+        final boolean water = this.menu.type().usesWater();
+        final int arrowY = water ? WATER_ARROW_Y : ARROW_Y;
         this.previous = this.addRenderableWidget(Button.builder(Component.literal("<"), button -> this.press(ProcessingMenu.BUTTON_PREVIOUS))
-            .bounds(this.leftPos + PREVIOUS_X, this.topPos + ARROW_Y, ARROW_WIDTH, ARROW_HEIGHT).build());
+            .bounds(this.leftPos + (water ? WATER_PREVIOUS_X : PREVIOUS_X), this.topPos + arrowY, ARROW_WIDTH, ARROW_HEIGHT).build());
         this.next = this.addRenderableWidget(Button.builder(Component.literal(">"), button -> this.press(ProcessingMenu.BUTTON_NEXT))
-            .bounds(this.leftPos + NEXT_X, this.topPos + ARROW_Y, ARROW_WIDTH, ARROW_HEIGHT).build());
+            .bounds(this.leftPos + (water ? WATER_NEXT_X : NEXT_X), this.topPos + arrowY, ARROW_WIDTH, ARROW_HEIGHT).build());
         this.start = this.addRenderableWidget(Button.builder(Component.empty(), button -> this.press(ProcessingMenu.BUTTON_START_STOP))
             .bounds(this.leftPos + START_X, this.topPos + START_Y, START_WIDTH, START_HEIGHT).build());
         this.updateButtons();
@@ -90,15 +104,28 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
     public void extractBackground(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
         super.extractBackground(graphics, mouseX, mouseY, partialTick);
         final int left = this.leftPos, top = this.topPos;
-        graphics.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND, left, top, 0f, 0f, this.imageWidth, this.imageHeight, 256, 256);
-        // The power meter, full: no power is needed
-        graphics.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND, left + ENERGY_X, top + ENERGY_Y, ENERGY_U, ENERGY_V, ENERGY_WIDTH, ENERGY_HEIGHT,
-            256, 256);
+        final Identifier background = this.menu.type().usesWater() ? WATER_BACKGROUND : BACKGROUND;
+        graphics.blit(RenderPipelines.GUI_TEXTURED, background, left, top, 0f, 0f, this.imageWidth, this.imageHeight, 256, 256);
+        // The power meter: how full the machine's buffer is, or full when no power is needed
+        final int energy = this.menu.type().usesEnergy()
+            ? scaled(this.menu.value(ProcessingBlockEntity.DATA_ENERGY), this.menu.type().energyCapacity(), ENERGY_WIDTH) : ENERGY_WIDTH;
+        if (energy > 0) {
+            graphics.blit(RenderPipelines.GUI_TEXTURED, background, left + ENERGY_X, top + ENERGY_Y, ENERGY_U, ENERGY_V, energy, ENERGY_HEIGHT,
+                256, 256);
+        }
+        // The water gauge fills from the bottom
+        if (this.menu.type().usesWater()) {
+            final int water = scaled(this.menu.value(ProcessingBlockEntity.DATA_WATER), this.menu.type().waterCapacity(), WATER_HEIGHT);
+            if (water > 0) {
+                graphics.blit(RenderPipelines.GUI_TEXTURED, background, left + WATER_X, top + WATER_BOTTOM - water, WATER_U,
+                    WATER_V + WATER_HEIGHT - water, WATER_WIDTH, water, 256, 256);
+            }
+        }
         // The progress icon fills left to right
         final int progress = Math.min(PROGRESS_WIDTH,
-            this.menu.data(ProcessingBlockEntity.DATA_PROGRESS) * PROGRESS_WIDTH / ProcessingBlockEntity.PROCESS_TICKS);
+            this.menu.data(ProcessingBlockEntity.DATA_PROGRESS) * PROGRESS_WIDTH / this.menu.type().processTicks());
         if (progress > 0) {
-            graphics.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND, left + PROGRESS_X, top + PROGRESS_Y, PROGRESS_U, PROGRESS_V, progress,
+            graphics.blit(RenderPipelines.GUI_TEXTURED, background, left + PROGRESS_X, top + PROGRESS_Y, PROGRESS_U, PROGRESS_V, progress,
                 PROGRESS_HEIGHT, 256, 256);
         }
     }
@@ -113,10 +140,27 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
     public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         if (this.isHovering(ENERGY_FRAME_X, ENERGY_FRAME_Y, ENERGY_FRAME_WIDTH, ENERGY_FRAME_HEIGHT, mouseX, mouseY)) {
-            graphics.setTooltipForNextFrame(this.font, Component.translatable("gui.almura.machine.no_power_required"), mouseX, mouseY);
+            graphics.setTooltipForNextFrame(this.font, this.menu.type().usesEnergy()
+                ? Component.translatable("gui.almura.machine.energy", this.menu.value(ProcessingBlockEntity.DATA_ENERGY),
+                    this.menu.type().energyCapacity(), this.menu.type().energyPerTick())
+                : Component.translatable("gui.almura.machine.no_power_required"), mouseX, mouseY);
+        } else if (this.menu.type().usesWater()
+            && this.isHovering(WATER_FRAME_X, WATER_FRAME_Y, WATER_FRAME_WIDTH, WATER_FRAME_HEIGHT, mouseX, mouseY)) {
+            graphics.setTooltipForNextFrame(this.font, Component.translatable("gui.almura.machine.water",
+                this.menu.value(ProcessingBlockEntity.DATA_WATER), this.menu.type().waterCapacity(), this.menu.type().waterPerOperation()),
+                mouseX, mouseY);
+        } else if (this.menu.type().usesWater() && !this.menu.preview().isEmpty() && this.isHovering(ProcessingMenu.WATER_PREVIEW_X,
+            ProcessingMenu.WATER_PREVIEW_Y, 16, 16, mouseX, mouseY)) {
+            // The wash plant's nuggets say how often they come out
+            graphics.setTooltipForNextFrame(this.font, Component.translatable("gui.almura.machine.chance",
+                CHANCE.format(WashPlantRecipes.NUGGET_CHANCE * 100)), mouseX, mouseY);
         } else if (this.isHovering(PROGRESS_X, PROGRESS_Y, PROGRESS_WIDTH, PROGRESS_HEIGHT, mouseX, mouseY)) {
-            final int percent = this.menu.data(ProcessingBlockEntity.DATA_PROGRESS) * 100 / ProcessingBlockEntity.PROCESS_TICKS;
+            final int percent = this.menu.data(ProcessingBlockEntity.DATA_PROGRESS) * 100 / this.menu.type().processTicks();
             graphics.setTooltipForNextFrame(this.font, Component.translatable("gui.almura.machine.progress", percent), mouseX, mouseY);
         }
+    }
+
+    private static int scaled(final int value, final int max, final int size) {
+        return max <= 0 ? 0 : Math.max(0, Math.min(size, (int) ((long) value * size / max)));
     }
 }

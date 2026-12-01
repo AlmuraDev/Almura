@@ -16,10 +16,19 @@ public final class ProcessingRecipe {
 
     private final int inputCount;
     private final ItemStack output;
+    private final double chance;
 
-    ProcessingRecipe(final int inputCount, final ItemStack output) {
+    ProcessingRecipe(final int inputCount, final ItemStack output, final double chance) {
         this.inputCount = inputCount;
         this.output = output;
+        this.chance = chance;
+    }
+
+    /**
+     * @return how often an operation makes the output (1 for always); the input is used up either way (the wash plant's nuggets)
+     */
+    public double chance() {
+        return this.chance;
     }
 
     public int inputCount() {

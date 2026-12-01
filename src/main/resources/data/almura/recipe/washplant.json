@@ -1,0 +1,24 @@
+{
+    "neoforge:conditions": [
+        {
+            "type": "neoforge:mod_loaded",
+            "modid": "techreborn"
+        }
+    ],
+    "type": "minecraft:crafting_shaped",
+    "category": "misc",
+    "pattern": [
+        " C ",
+        " M ",
+        " O "
+    ],
+    "key": {
+        "C": "techreborn:electronic_circuit",
+        "M": "techreborn:basic_machine_frame",
+        "O": "minecraft:obsidian"
+    },
+    "result": {
+        "id": "almura:machine/washplant",
+        "count": 1
+    }
+}

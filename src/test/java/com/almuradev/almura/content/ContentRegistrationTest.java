@@ -22,6 +22,7 @@ import com.almuradev.almura.content.registry.ContentTrees;
 import com.almuradev.almura.content.source.ContentSource;
 import com.almuradev.almura.feature.cruet.Cruets;
 import com.almuradev.almura.feature.harvestsack.HarvestingSack;
+import com.almuradev.almura.feature.machine.MachineType;
 import com.almuradev.almura.mixin.BiomeAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -83,8 +84,8 @@ final class ContentRegistrationTest {
         final long membershipExchange = 1;
         // And its six caches, three storage crates and dock chest
         final long cachesAndCrates = 10;
-        // And its seed processor, kitchen slicer and kitchen grinder
-        final long machines = 3;
+        // And its seed processor, kitchen slicer and kitchen grinder, and the wash plant when Tech Reborn is loaded
+        final long machines = Arrays.stream(MachineType.values()).filter(MachineType::available).count();
         // And the lighted helmet (an item only)
         final long helmet = 1;
         assertEquals(blocks + crops + coinExchange + membershipExchange + cachesAndCrates + machines, count("almura", BuiltInRegistries.BLOCK.keySet()), "blocks");

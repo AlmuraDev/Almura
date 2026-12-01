@@ -8,5 +8,15 @@
         "volume": 0.6
       }
     ]
+  },
+  "machine.washplant": {
+    "category": "block",
+    "subtitle": "almura.subtitle.machine.washplant",
+    "sounds": [
+      {
+        "name": "almura:machine/washplant",
+        "stream": false
+      }
+    ]
   }
 }

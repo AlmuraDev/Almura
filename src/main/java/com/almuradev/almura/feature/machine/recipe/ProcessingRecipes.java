@@ -41,6 +41,20 @@ public abstract class ProcessingRecipes {
     protected abstract @Nullable Entry entryFor(List<Ingredient> ingredients, ItemStack result);
 
     /**
+     * Recipes the machine has of its own, not from crafting (the wash plant's), kept in the order given and ahead of the crafting ones.
+     */
+    protected void addFixedEntries(final List<Entry> entries) {
+    }
+
+    /**
+     * @return whether the machine keeps its picked output whatever goes in (its recipes are modes, as the wash plant's), instead of starting
+     * again at the first for a different input
+     */
+    public boolean keepsSelection() {
+        return false;
+    }
+
+    /**
      * @return what the machine can make from {@code input}, in the same order every time (the output selector refers to it by index). When
      * several recipes make the same output, only the one using the fewest inputs is kept.
      */
@@ -48,9 +62,14 @@ public abstract class ProcessingRecipes {
         if (input.isEmpty()) {
             return List.of();
         }
+        final List<ProcessingRecipe> fixed = new ArrayList<>();
         final List<ProcessingRecipe> found = new ArrayList<>();
         for (final Entry entry : this.entries(recipes)) {
             if (!entry.input.test(input)) {
+                continue;
+            }
+            if (entry.fixed) {
+                fixed.add(entry.recipe);
                 continue;
             }
             boolean replaced = false;
@@ -69,7 +88,8 @@ public abstract class ProcessingRecipes {
             }
         }
         found.sort(Comparator.comparing(recipe -> BuiltInRegistries.ITEM.getKey(recipe.outputView().getItem()).toString()));
-        return found;
+        fixed.addAll(found);
+        return fixed;
     }
 
     public final boolean isInput(final RecipeManager recipes, final ItemStack input) {
@@ -81,6 +101,12 @@ public abstract class ProcessingRecipes {
         final int count = recipes.getRecipes().size();
         if (this.entries == null || this.entriesFrom != recipes || count != this.recipeCount) {
             final List<Entry> found = new ArrayList<>();
+            final List<Entry> fixed = new ArrayList<>();
+            this.addFixedEntries(fixed);
+            for (final Entry entry : fixed) {
+                entry.fixed = true;
+            }
+            found.addAll(fixed);
             for (final RecipeHolder<?> holder : recipes.getRecipes()) {
                 final Recipe<?> recipe = holder.value();
                 final ItemStack result = result(recipe);
@@ -122,10 +148,18 @@ public abstract class ProcessingRecipes {
 
         final Ingredient input;
         final ProcessingRecipe recipe;
+        boolean fixed;
 
         Entry(final Ingredient input, final int inputCount, final ItemStack output) {
+            this(input, inputCount, output, 1);
+        }
+
+        /**
+         * @param chance how often an operation makes the output (the input is used up either way)
+         */
+        Entry(final Ingredient input, final int inputCount, final ItemStack output, final double chance) {
             this.input = input;
-            this.recipe = new ProcessingRecipe(inputCount, output.copy());
+            this.recipe = new ProcessingRecipe(inputCount, output.copy(), chance);
         }
     }
 }

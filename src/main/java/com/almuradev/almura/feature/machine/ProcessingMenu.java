@@ -17,6 +17,7 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /**
  * A processing machine's menu, as 3.5's {@code ProcessingContainer}: the input slot above, the output slot below (laid out on 3.5's
@@ -32,9 +33,12 @@ public final class ProcessingMenu extends AbstractContainerMenu {
     public static final int BUTTON_NEXT = 1;
     /** Start / Stop (when the input has a choice of outputs). */
     public static final int BUTTON_START_STOP = 2;
-    // The machine's two slots, then the preview, then the player's 36
-    private static final int MACHINE_SLOTS = 2, PREVIEW_SLOT = 2, PLAYER_START = 3, PLAYER_SLOTS = 36;
+    // The machine's slots (two, or four with the water slots), then the preview, then the player's 36
+    private static final int PLAYER_SLOTS = 36;
+    // Where the preview sits: in the middle, or top left on machines that use water (their water gauge is in the middle), as 3.5's
+    public static final int PREVIEW_X = 79, PREVIEW_Y = 26, WATER_PREVIEW_X = 26, WATER_PREVIEW_Y = 19;
 
+    private final int machineSlots, previewSlot, playerStart;
     private final Container machine;
     private final ContainerData data;
     private final MachineType type;
@@ -45,6 +49,9 @@ public final class ProcessingMenu extends AbstractContainerMenu {
         this.machine = machine;
         this.data = data;
         this.type = type;
+        this.machineSlots = type.usesWater() ? 4 : 2;
+        this.previewSlot = this.machineSlots;
+        this.playerStart = this.machineSlots + 1;
         this.addSlot(new Slot(machine, ProcessingBlockEntity.INPUT_SLOT, 127, 17) {
             @Override
             public boolean mayPlace(final ItemStack stack) {
@@ -58,7 +65,22 @@ public final class ProcessingMenu extends AbstractContainerMenu {
                 return false;
             }
         });
-        this.addSlot(new Slot(preview, 0, 79, 26) {
+        if (type.usesWater()) {
+            // Water buckets above, their emptied buckets below
+            this.addSlot(new Slot(machine, ProcessingBlockEntity.WATER_INPUT_SLOT, 60, 17) {
+                @Override
+                public boolean mayPlace(final ItemStack stack) {
+                    return machine.canPlaceItem(this.getContainerSlot(), stack);
+                }
+            });
+            this.addSlot(new Slot(machine, ProcessingBlockEntity.WATER_OUTPUT_SLOT, 60, 62) {
+                @Override
+                public boolean mayPlace(final ItemStack stack) {
+                    return false;
+                }
+            });
+        }
+        this.addSlot(new Slot(preview, 0, type.usesWater() ? WATER_PREVIEW_X : PREVIEW_X, type.usesWater() ? WATER_PREVIEW_Y : PREVIEW_Y) {
             @Override
             public boolean mayPlace(final ItemStack stack) {
                 return false;
@@ -89,13 +111,15 @@ public final class ProcessingMenu extends AbstractContainerMenu {
      * The client's menu: the machine the server named, its slots filled by the server.
      */
     static ProcessingMenu client(final MenuType<ProcessingMenu> menuType, final int containerId, final Inventory inventory, final int type) {
-        // On the client the input takes anything; the server says no, and puts it back
-        return new ProcessingMenu(menuType, containerId, inventory, new SimpleContainer(MACHINE_SLOTS) {
+        // On the client the input takes anything (and the water slot water buckets); the server says no, and puts it back
+        final MachineType machineType = MachineType.byOrdinal(type);
+        return new ProcessingMenu(menuType, containerId, inventory, new SimpleContainer(machineType.usesWater() ? 4 : 2) {
             @Override
             public boolean canPlaceItem(final int slot, final ItemStack stack) {
-                return slot == ProcessingBlockEntity.INPUT_SLOT;
+                return slot == ProcessingBlockEntity.INPUT_SLOT
+                    || slot == ProcessingBlockEntity.WATER_INPUT_SLOT && stack.is(Items.WATER_BUCKET);
             }
-        }, new SimpleContainer(1), new SimpleContainerData(ProcessingBlockEntity.DATA_COUNT), MachineType.byOrdinal(type));
+        }, new SimpleContainer(1), new SimpleContainerData(ProcessingBlockEntity.DATA_COUNT), machineType);
     }
 
     public MachineType type() {
@@ -110,10 +134,17 @@ public final class ProcessingMenu extends AbstractContainerMenu {
     }
 
     /**
+     * A value the server sent in two 16-bit halves ({@code ProcessingBlockEntity.DATA_WATER}, {@code DATA_ENERGY}).
+     */
+    public int value(final int lowIndex) {
+        return (this.data.get(lowIndex + 1) & 0xFFFF) << 16 | this.data.get(lowIndex) & 0xFFFF;
+    }
+
+    /**
      * The output the machine will make, or nothing.
      */
     public ItemStack preview() {
-        return this.getSlot(PREVIEW_SLOT).getItem();
+        return this.getSlot(this.previewSlot).getItem();
     }
 
     @Override
@@ -140,28 +171,34 @@ public final class ProcessingMenu extends AbstractContainerMenu {
     @Override
     public ItemStack quickMoveStack(final Player player, final int index) {
         final Slot slot = this.slots.get(index);
-        if (index == PREVIEW_SLOT || !slot.hasItem()) {
+        final int previewSlot = this.previewSlot, playerStart = this.playerStart;
+        if (index == previewSlot || !slot.hasItem()) {
             return ItemStack.EMPTY;
         }
         final ItemStack stack = slot.getItem();
         final ItemStack original = stack.copy();
-        if (index < MACHINE_SLOTS) {
+        if (index < this.machineSlots) {
             // Machine to the player's inventory
-            if (!this.moveItemStackTo(stack, PLAYER_START, PLAYER_START + PLAYER_SLOTS, true)) {
+            if (!this.moveItemStackTo(stack, playerStart, playerStart + PLAYER_SLOTS, true)) {
                 return ItemStack.EMPTY;
             }
             slot.onQuickCraft(stack, original);
+        } else if (this.type.usesWater() && stack.is(Items.WATER_BUCKET)) {
+            // Water buckets to the water slot
+            if (!this.moveItemStackTo(stack, ProcessingBlockEntity.WATER_INPUT_SLOT, ProcessingBlockEntity.WATER_INPUT_SLOT + 1, false)) {
+                return ItemStack.EMPTY;
+            }
         } else if (this.slots.get(ProcessingBlockEntity.INPUT_SLOT).mayPlace(stack)) {
             // To the input
             if (!this.moveItemStackTo(stack, ProcessingBlockEntity.INPUT_SLOT, ProcessingBlockEntity.INPUT_SLOT + 1, false)) {
                 return ItemStack.EMPTY;
             }
-        } else if (index < PLAYER_START + 27) {
+        } else if (index < playerStart + 27) {
             // Main inventory to the hotbar
-            if (!this.moveItemStackTo(stack, PLAYER_START + 27, PLAYER_START + PLAYER_SLOTS, false)) {
+            if (!this.moveItemStackTo(stack, playerStart + 27, playerStart + PLAYER_SLOTS, false)) {
                 return ItemStack.EMPTY;
             }
-        } else if (!this.moveItemStackTo(stack, PLAYER_START, PLAYER_START + 27, false)) {
+        } else if (!this.moveItemStackTo(stack, playerStart, playerStart + 27, false)) {
             // Hotbar to the main inventory
             return ItemStack.EMPTY;
         }

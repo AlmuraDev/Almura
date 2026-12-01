@@ -3,6 +3,10 @@
     "values": [
         "almura:machine/kitchen_slicer",
         "almura:machine/kitchen_grinder",
-        "almura:machine/seed_processor"
+        "almura:machine/seed_processor",
+        {
+            "id": "almura:machine/washplant",
+            "required": false
+        }
     ]
 }

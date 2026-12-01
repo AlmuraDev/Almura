@@ -124,6 +124,7 @@ public final class ContentRegistration {
             HealConsumeEffect.TYPE));
         // The caches' upgrade recipes
         event.register(Registries.RECIPE_SERIALIZER, Caches::registerRecipeSerializer);
+        event.register(Registries.SOUND_EVENT, Machines::registerSounds);
         event.register(Registries.BLOCK, helper -> {
             // Stairs after the blocks they're made of; double slabs are their single slab's double state in 26.3
             final List<BlockDef> ordered = new ArrayList<>(this.blocks.stream().filter(def -> !def.kind().equals("stair")).toList());
