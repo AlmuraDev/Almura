@@ -18,7 +18,6 @@ import org.inspirenxe.strata.api.component.Component;
 import org.inspirenxe.strata.api.control.button.Button;
 import org.inspirenxe.strata.api.control.display.Image;
 import org.inspirenxe.strata.api.control.display.Label;
-import org.inspirenxe.strata.api.control.window.Window;
 import org.inspirenxe.strata.api.event.Subscription;
 import org.inspirenxe.strata.api.layout.Anchor;
 import org.inspirenxe.strata.api.layout.HorizontalAlignment;
@@ -41,6 +40,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class ServerStatusScreen implements Screen {
 
     private static final SpriteId LOGO = SpriteId.of(Almura.ID, "almura_logo");
+    private static final SpriteId PANEL = SpriteId.of(Almura.ID, "theme/window");
     private static final float WIDTH = 200f, LOGO_WIDTH = 60f, LOGO_HEIGHT = 99f;
     private static final int WHITE = 0xFFFFFFFF, GREEN = 0xFF55FF55;
     private static final long UPDATE_MILLIS = 50L;
@@ -84,7 +84,7 @@ public final class ServerStatusScreen implements Screen {
         final Button back = factory.button("Return to Server Menu").onEvent(Button.PRESSED, event -> this.returnToServerList());
 
         final StackPanel column = factory.stackPanel()
-            .setSpacing(3)
+            .setSpacing(4)
             .add(centred(logo).setMargin(0, 2, 0, 2))
             .add(stretched(factory.separator()))
             .add(this.state)
@@ -92,20 +92,19 @@ public final class ServerStatusScreen implements Screen {
             .add(this.magic)
             .add(stretched(factory.separator()))
             .add(centred(back));
+        column.setAlignment(HorizontalAlignment.STRETCH, VerticalAlignment.TOP).setMargin(3, 4, 3, 5);
 
-        final Window window = factory.window(this.title())
-            .setClosable(false)
-            .setMovable(false)
-            .setResizable(false)
-            .setCollapsible(false)
-            .setMaximizable(false)
-            // Across the whole window, so the column's centred items sit in the window's middle
-            .add(stretched(column))
-            .setWidth(WIDTH)
-            .setAnchor(Anchor.CENTER);
+        // A window without a title bar, as the Loading World screen: the theme's window panel (a nine-slice, so it keeps its border)
+        // stretched behind the column
+        final Image background = factory.image(PANEL).setImageSize(1, 1).setScaling(Image.Scaling.STRETCH);
+        final var panel = factory.anchorPanel()
+            .add(background.setAnchor(Anchor.FILL))
+            .add(column);
+        panel.setWidth(WIDTH);
+        panel.setAnchor(Anchor.CENTER);
 
         this.update();
-        return factory.anchorPanel().add(window).setAnchor(Anchor.FILL);
+        return factory.anchorPanel().add(panel).setAnchor(Anchor.FILL);
     }
 
     @Override
