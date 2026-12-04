@@ -48,9 +48,11 @@ import java.util.Map;
  */
 final class ClaimScreen implements Screen {
 
-    private static final float WIDTH = 580f, HEIGHT = 278f, WILDERNESS_WIDTH = 300f, WILDERNESS_HEIGHT = 125f, MARGIN = 10f;
+    private static final float WIDTH = 550f, HEIGHT = 266f, WILDERNESS_WIDTH = 300f, WILDERNESS_HEIGHT = 125f, MARGIN = 10f;
     private static final float BUTTON_HEIGHT = 16f, FIELD_X = 56f, ROW = 15f, ECON_WIDTH = 252f, ECON_HEIGHT = 125f;
-    private static final float FLAGS_WIDTH = 170f, FUNCTIONS_WIDTH = 110f, SIDE_HEIGHT = 200f, FUNCTION_BUTTON_WIDTH = 100f;
+    private static final float FLAGS_WIDTH = 170f, FUNCTIONS_WIDTH = 110f, SIDE_HEIGHT = 6 * ROW + 6f + ECON_HEIGHT, FUNCTION_BUTTON_WIDTH = 100f;
+    // The space between the panels and around the bottom row
+    private static final float GAP = 6f, BOTTOM = 2f;
     private static final int WHITE = 0xFFFFFFFF, GREEN = 0xFF55FF55;
     private static final Paint BOX = Paint.solid(0x23FFFFFF);
     private static final Border BOX_BORDER = Border.of(0xB9FFFFFF, 1f);
@@ -89,12 +91,14 @@ final class ClaimScreen implements Screen {
     @Override
     public Component<?> build(final ComponentFactory factory) {
         final boolean canChange = this.canChange();
-        this.name = field(factory, 150f, canChange, 64);
-        this.ownerName = field(factory, 150f, false, 64);
-        this.greeting = field(factory, 200f, canChange, 256);
-        this.farewell = field(factory, 200f, canChange, 256);
-        this.created = field(factory, 150f, false, 64);
-        this.type = field(factory, 150f, false, 64);
+        // The details' fields end where the Economy Functions box does
+        final float detailWidth = ECON_WIDTH - FIELD_X;
+        this.name = field(factory, detailWidth, canChange, 64);
+        this.ownerName = field(factory, detailWidth, false, 64);
+        this.greeting = field(factory, detailWidth, canChange, 256);
+        this.farewell = field(factory, detailWidth, canChange, 256);
+        this.created = field(factory, detailWidth, false, 64);
+        this.type = field(factory, detailWidth, false, 64);
 
         final AnchorPanel details = factory.anchorPanel();
         final String[] labels = {"Name:", "Owner:", "Greeting:", "Farewell:", "Created:", "Type:"};
@@ -178,11 +182,12 @@ final class ClaimScreen implements Screen {
         });
 
         this.claimPanel = factory.anchorPanel()
-            .add(details.setAnchor(Anchor.TOP_LEFT).setSize(ECON_WIDTH + 10f, 6 * ROW + 6f))
-            .add(economy.setAnchor(Anchor.TOP_LEFT).setMargin(0f, 6 * ROW + 8f, 0f, 0f).setSize(ECON_WIDTH, ECON_HEIGHT))
-            .add(flags.setAnchor(Anchor.TOP_RIGHT).setMargin(0f, 2f, FUNCTIONS_WIDTH + 6f, 0f).setSize(FLAGS_WIDTH, SIDE_HEIGHT))
-            .add(functions.setAnchor(Anchor.TOP_RIGHT).setMargin(0f, 2f, 0f, 0f).setSize(FUNCTIONS_WIDTH, SIDE_HEIGHT))
-            .add(this.denyMessages.setAnchor(Anchor.BOTTOM_LEFT).setMargin(3f, 0f, 0f, 4f));
+            .add(details.setAnchor(Anchor.TOP_LEFT).setSize(ECON_WIDTH, 6 * ROW + 6f))
+            .add(economy.setAnchor(Anchor.TOP_LEFT).setMargin(0f, 6 * ROW + 6f, 0f, 0f).setSize(ECON_WIDTH, ECON_HEIGHT))
+            // Flags and Claim Functions from the top of the details to the bottom of the Economy Functions box
+            .add(flags.setAnchor(Anchor.TOP_LEFT).setMargin(ECON_WIDTH + GAP, 0f, 0f, 0f).setSize(FLAGS_WIDTH, SIDE_HEIGHT))
+            .add(functions.setAnchor(Anchor.TOP_LEFT).setMargin(ECON_WIDTH + GAP + FLAGS_WIDTH + GAP, 0f, 0f, 0f)
+                .setSize(FUNCTIONS_WIDTH, SIDE_HEIGHT));
 
         this.wilderness = factory.label(Text.of("Wilderness").color(GREEN)).setTextScale(2.5f);
         this.hideVisuals = button(factory, "Hide Visuals", 80f, () -> ClientClaims.send(ServerboundAction.of(ServerboundAction.VISUALS, false)));
@@ -190,11 +195,15 @@ final class ClaimScreen implements Screen {
         final Button close = button(factory, "Close", 40f, this::close);
 
         final AnchorPanel content = factory.anchorPanel()
-            .add(this.claimPanel.setAnchor(Anchor.FILL).setMargin(0f, 0f, 0f, BUTTON_HEIGHT + 4f))
+            // The window's height leaves the panels as far above the bottom row as it is from the window's edge. Keep it even: a window
+            // centred on a half pixel draws its text fields' text half a pixel up and clips it
+            .add(this.claimPanel.setAnchor(Anchor.FILL).setMargin(0f, 0f, 0f, BUTTON_HEIGHT + BOTTOM))
             .add(this.wilderness.setAnchor(Anchor.TOP_CENTER).setMargin(0f, 20f, 0f, 0f))
-            .add(this.hideVisuals.setAnchor(Anchor.BOTTOM_LEFT))
-            .add(this.save.setAnchor(Anchor.BOTTOM_RIGHT).setMargin(0f, 0f, 44f, 0f))
-            .add(close.setAnchor(Anchor.BOTTOM_RIGHT));
+            // Show Permission Denied Messages on the bottom row, level with Save and Close
+            .add(this.denyMessages.setAnchor(Anchor.BOTTOM_LEFT).setMargin(3f, 0f, 0f, BOTTOM + (BUTTON_HEIGHT - 9f) / 2f))
+            .add(this.hideVisuals.setAnchor(Anchor.BOTTOM_LEFT).setMargin(0f, 0f, 0f, BOTTOM))
+            .add(this.save.setAnchor(Anchor.BOTTOM_RIGHT).setMargin(0f, 0f, 44f, BOTTOM))
+            .add(close.setAnchor(Anchor.BOTTOM_RIGHT).setMargin(0f, 0f, 0f, BOTTOM));
 
         this.window = factory.window(this.title())
             .setMovable(true)
@@ -224,6 +233,7 @@ final class ClaimScreen implements Screen {
         this.claimPanel.setVisible(!wild);
         this.wilderness.setVisible(wild);
         this.save.setVisible(!wild);
+        this.denyMessages.setVisible(!wild);
         this.hideVisuals.setVisible(wild);
         if (wild) {
             return;
@@ -231,16 +241,16 @@ final class ClaimScreen implements Screen {
         this.updating = true;
         try {
             setIfIdle(this.name, data.name());
-            this.ownerName.setText(data.owner());
+            show(this.ownerName, data.owner());
             setIfIdle(this.greeting, data.greeting());
             setIfIdle(this.farewell, data.farewell());
-            this.created.setText(data.created());
-            this.type.setText(typeName(data.claimType()));
-            this.size.setText(NumberFormat.getNumberInstance(Locale.US).format(data.size()));
-            this.value.setText("$ " + MONEY.format(data.blockCost() * data.size()));
-            this.taxRate.setText("$ " + MONEY.format(data.taxRate()));
-            this.taxes.setText("$ " + MONEY.format(data.taxes()));
-            this.taxBalance.setText("$ " + MONEY.format(data.taxBalance()));
+            show(this.created, data.created());
+            show(this.type, typeName(data.claimType()));
+            show(this.size, NumberFormat.getNumberInstance(Locale.US).format(data.size()));
+            show(this.value, "$ " + MONEY.format(data.blockCost() * data.size()));
+            show(this.taxRate, "$ " + MONEY.format(data.taxRate()));
+            show(this.taxes, "$ " + MONEY.format(data.taxes()));
+            show(this.taxBalance, "$ " + MONEY.format(data.taxBalance()));
             setIfIdle(this.salePrice, MONEY.format(data.salePrice()));
             this.forSaleLabel.setVisible(data.forSale());
             this.forSale.setText(Text.of(data.forSale() ? "Delist For Sale" : "List For Sale"));
@@ -272,6 +282,12 @@ final class ClaimScreen implements Screen {
      */
     private static void setIfIdle(final TextBox box, final String text) {
         if (!box.isFocused()) {
+            show(box, text);
+        }
+    }
+
+    private static void show(final TextBox box, final String text) {
+        if (!box.text().equals(text)) {
             box.setText(text);
         }
     }
