@@ -34,6 +34,8 @@ import com.almuradev.almura.feature.membership.network.MembershipMessages;
 import com.almuradev.almura.feature.menu.ingame.FeaturesMenu;
 import com.almuradev.almura.feature.menu.ingame.network.FeaturesMessages;
 import com.almuradev.almura.feature.nick.client.ClientNicks;
+import com.almuradev.almura.feature.claim.client.ClientClaims;
+import com.almuradev.almura.feature.claim.network.ClaimMessages;
 import com.almuradev.almura.feature.nick.network.NickMessages;
 import com.almuradev.almura.feature.notification.NotificationText;
 import com.almuradev.almura.feature.notification.client.ClientNotifications;
@@ -85,6 +87,9 @@ public final class ClientPayloads {
         event.register(TitleMessages.ClientboundSelected.TYPE, (payload, context) -> ClientTitles.onSelected(payload));
         event.register(TitleMessages.ClientboundOpen.TYPE, (payload, context) -> ClientTitles.onOpen(payload));
         event.register(NickMessages.ClientboundNames.TYPE, (payload, context) -> ClientNicks.onNames(payload));
+        event.register(ClaimMessages.ClientboundData.TYPE, (payload, context) -> ClientClaims.onData(payload));
+        event.register(ClaimMessages.ClientboundOpen.TYPE, (payload, context) -> ClientClaims.onOpen(payload));
+        event.register(ClaimMessages.ClientboundVisuals.TYPE, (payload, context) -> ClientClaims.onVisuals(payload));
         event.register(NickMessages.ClientboundOpen.TYPE, (payload, context) -> ClientNicks.onOpen(payload));
         event.register(MembershipMessages.ClientboundOpen.TYPE, (payload, context) -> ClientMemberships.onOpen(payload));
         event.register(MembershipMessages.ClientboundApplied.TYPE, (payload, context) -> ClientMemberships.onApplied(payload));

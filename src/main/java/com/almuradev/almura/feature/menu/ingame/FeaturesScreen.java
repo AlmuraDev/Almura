@@ -9,6 +9,7 @@ package com.almuradev.almura.feature.menu.ingame;
 
 import com.almuradev.almura.feature.accessory.client.ClientAccessories;
 import com.almuradev.almura.feature.bank.client.ClientBank;
+import com.almuradev.almura.feature.claim.client.ClientClaims;
 import com.almuradev.almura.feature.exchange.client.ClientExchange;
 import com.almuradev.almura.feature.guide.client.ClientGuide;
 import com.almuradev.almura.feature.membership.client.ClientMemberships;
@@ -34,8 +35,6 @@ import org.inspirenxe.strata.api.text.Text;
 /**
  * The Almura Features window, as on 1.12: a button for each of Almura's features (Skills only where the server runs skills), and for
  * administrators the exchanges and stores to manage, with Close in the bottom right.
- *
- * <p>The screens the buttons open are ported one at a time; until a feature's is, its button is greyed out and says so.</p>
  */
 final class FeaturesScreen implements Screen {
 
@@ -59,7 +58,8 @@ final class FeaturesScreen implements Screen {
             .add(centred(factory.button(Text.of("Guide"))
                 .setSize(BUTTON_WIDTH, BUTTON_HEIGHT)
                 .onEvent(Button.PRESSED, event -> ClientGuide.requestOpen())))
-            .add(later(factory, "Claim Management", BUTTON_WIDTH))
+            .add(centred(factory.button(Text.of("Claim Management")).setSize(BUTTON_WIDTH, BUTTON_HEIGHT)
+                .onEvent(Button.PRESSED, event -> ClientClaims.requestOpen())))
             .add(centred(factory.button(Text.of("Nicknames")).setSize(BUTTON_WIDTH, BUTTON_HEIGHT)
                 .onEvent(Button.PRESSED, event -> ClientNicks.requestOpen())))
             .add(centred(factory.button(Text.of("Titles")).setSize(BUTTON_WIDTH, BUTTON_HEIGHT)
@@ -110,17 +110,6 @@ final class FeaturesScreen implements Screen {
         // Its x closes the menu, as Close does
         InGameScreens.closesScreen(window);
         return factory.anchorPanel().add(window).setAnchor(Anchor.FILL);
-    }
-
-    /**
-     * A feature's button, greyed out until its screen is ported.
-     */
-    private static Button later(final ComponentFactory factory, final String name, final float width) {
-        final Button button = factory.button(Text.of(name))
-            .setSize(width, BUTTON_HEIGHT)
-            .setEnabled(false)
-            .setTooltip(Text.translatable("almura.features.later"));
-        return centred(button);
     }
 
     private static <C extends Component<C>> C centred(final C component) {

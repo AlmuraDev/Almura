@@ -47,6 +47,7 @@ import com.almuradev.almura.feature.title.client.ClientTitles;
 import com.almuradev.almura.feature.title.client.PlayerPreview;
 import com.almuradev.almura.feature.title.client.TitleTags;
 import com.almuradev.almura.feature.worldedit.client.ClientWorldEditSelection;
+import com.almuradev.almura.feature.claim.client.ClientClaims;
 import com.almuradev.almura.feature.worldload.client.ClientWorldLoad;
 import com.almuradev.almura.network.client.ClientPayloads;
 import net.minecraft.client.Minecraft;
@@ -142,6 +143,7 @@ public final class AlmuraClient {
         NeoForge.EVENT_BUS.register(new TitleTags());
         NeoForge.EVENT_BUS.register(new ClientTitles.Resetter());
         NeoForge.EVENT_BUS.register(new ClientNicks.Hooks());
+        NeoForge.EVENT_BUS.register(new ClientClaims.Hooks());
         NeoForge.EVENT_BUS.register(new ClientDeath.Hooks());
         NeoForge.EVENT_BUS.register(new ClientWorldLoad.Hooks());
         // No "Chat messages can't be verified" toast on joining a server that can't verify chat

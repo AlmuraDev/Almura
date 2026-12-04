@@ -9,6 +9,8 @@ package com.almuradev.almura.feature.hud;
 
 import com.almuradev.almura.Almura;
 import com.almuradev.almura.core.client.config.AlmuraClientConfig;
+import com.almuradev.almura.feature.claim.client.ClientClaims;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundData;
 import com.almuradev.almura.feature.notification.PopupNotification;
 import com.almuradev.almura.feature.notification.client.ClientNotifications;
 import com.almuradev.almura.feature.skills.SkillEntry;
@@ -75,7 +77,8 @@ final class OriginHud implements Screen {
     private static final float DETAILS_LINE = 9f, DETAILS_LINE_GAP = 1f, DETAILS_INSET = 2f;
     private static final float USER_WIDTH = 124f, PADDING = 3f, AVATAR = 16f, COMPASS_MIN_WIDTH = 50f, COMPASS_MARGIN = 7f;
     private static final int WHITE = 0xFFFFFFFF, GOLD = 0xFFFFAA00, GRAY = 0xFFAAAAAA, DARK_GRAY = 0xFF555555, GREEN = 0xFF55FF55,
-        YELLOW = 0xFFFFFF55, RED = 0xFFFF5555;
+        YELLOW = 0xFFFFFF55, RED = 0xFFFF5555, BLUE = 0xFF5555FF, DARK_AQUA = 0xFF00AAAA, DARK_PURPLE = 0xFFAA00AA,
+        LIGHT_PURPLE = 0xFFFF55FF;
     private static final String COMPASS = "S.......W.......N.......E.......";
     private static final DecimalFormat COORDINATE = new DecimalFormat("0.##"), TPS = new DecimalFormat("0.0");
 
@@ -96,6 +99,7 @@ final class OriginHud implements Screen {
     private @Nullable AnchorPanel notificationPanel;
     private @Nullable Label notificationTitle, notificationMessage;
     private @Nullable PopupNotification shownNotification;
+    private @Nullable ClientboundData shownClaim;
     // The skills the panel shows, and each one's bar and fill
     private List<SkillEntry> shownSkills = List.of();
     private final List<AnchorPanel> skillBars = new ArrayList<>();
@@ -105,7 +109,7 @@ final class OriginHud implements Screen {
     private float shownOpacity = -1f;
     private @Nullable Image avatar;
     private @Nullable GameProfile avatarProfile;
-    private @Nullable Label name, level, money, worldName, compass, x, y, z, performance;
+    private @Nullable Label name, level, money, worldName, claimName, compass, x, y, z, performance;
     private @Nullable HudBar experience, health, armor, hunger, stamina, air, mount;
     private @Nullable Image clock, playerCountIcon;
     private @Nullable Label playerCount;
@@ -150,11 +154,14 @@ final class OriginHud implements Screen {
         this.userPanel.setWidth(USER_WIDTH);
         this.userPanel.setAnchor(Anchor.TOP_LEFT);
 
-        // The world's name over the compass, at the top middle
+        // The world's name and the claim the player stands in (with GriefDefender) over the compass, at the top middle
         this.worldName = plain(factory.label(""));
+        this.claimName = plain(factory.label(""));
+        this.claimName.setVisible(false);
         this.compass = plain(factory.label(""));
         final StackPanel world = factory.stackPanel().setSpacing(2f)
             .add(this.worldName.setAlignment(HorizontalAlignment.CENTER, VerticalAlignment.TOP))
+            .add(this.claimName.setAlignment(HorizontalAlignment.CENTER, VerticalAlignment.TOP))
             .add(this.compass.setAlignment(HorizontalAlignment.CENTER, VerticalAlignment.TOP));
         this.worldPanel = panel(factory, world);
         // Further in at the sides than the other panels, as on 1.12
@@ -348,6 +355,35 @@ final class OriginHud implements Screen {
         final String name = sent != null ? sent : server == null ? "" : worldName(server, player.level().dimension());
         this.worldName.setVisible(!name.isEmpty());
         this.worldName.setText(Text.of(name).color(WHITE));
+        this.refreshClaimName();
+    }
+
+    /**
+     * The claim the player stands in, under the world's name, coloured by its kind as 3.5 did; only shown when the server has
+     * GriefDefender.
+     */
+    private void refreshClaimName() {
+        final ClientboundData claim = ClientClaims.data();
+        if (claim.kind() == ClientboundData.NONE) {
+            this.claimName.setVisible(false);
+            return;
+        }
+        this.claimName.setVisible(true);
+        if (claim.equals(this.shownClaim)) {
+            return;
+        }
+        this.shownClaim = claim;
+        // A wilderness with a name of its own (3.5's "Server Protected Area") shows it
+        final Text text = claim.wilderness() ? claim.name().isEmpty() ? Text.of("Wilderness").color(GREEN) : Text.of(claim.name()).color(GRAY)
+            : claim.name().isEmpty() ? Text.of("claim name not set").color(LIGHT_PURPLE)
+            : switch (claim.kind()) {
+                case ClientboundData.TOWN -> Text.of(claim.name()).color(YELLOW);
+                case ClientboundData.ADMIN -> Text.of(claim.name()).color(BLUE);
+                case ClientboundData.BASIC -> Text.of(claim.name()).color(DARK_AQUA);
+                case ClientboundData.SUBDIVISION -> Text.of(claim.name()).color(DARK_PURPLE);
+                default -> Text.of(claim.name()).color(GRAY);
+            };
+        this.claimName.setText(text);
     }
 
     /**

@@ -21,7 +21,7 @@ import java.util.List;
  * <p>
  * Coordinates are block edges in world space; colours are RGB.
  */
-final class SelectionOutline {
+public final class SelectionOutline {
 
     // How strongly the faces are tinted (3.5's 0.25)
     private static final int FILL_ALPHA = 0x40;
@@ -34,7 +34,7 @@ final class SelectionOutline {
     /**
      * Tints the six faces of the box.
      */
-    static void fillBox(final double x0, final double y0, final double z0, final double x1, final double y1, final double z1, final int color) {
+    public static void fillBox(final double x0, final double y0, final double z0, final double x1, final double y1, final double z1, final int color) {
         Gizmos.cuboid(new AABB(x0 - INSET, y0 - INSET, z0 - INSET, x1 + INSET, y1 + INSET, z1 + INSET), GizmoStyle.fill(argb(FILL_ALPHA, color)));
     }
 
@@ -55,7 +55,7 @@ final class SelectionOutline {
     /**
      * Grid lines every {@code step} blocks on the walls of the box, and on its top and bottom when {@code caps} is set.
      */
-    static void gridBox(final int x0, final int y0, final int z0, final int x1, final int y1, final int z1, final int step, final boolean caps,
+    public static void gridBox(final int x0, final int y0, final int z0, final int x1, final int y1, final int z1, final int step, final boolean caps,
         final int color, final float width) {
         final double nx = x0 - INSET, px = x1 + INSET, ny = y0 - INSET, py = y1 + INSET, nz = z0 - INSET, pz = z1 + INSET;
         for (int gx = x0 + step; gx < x1; gx += step) {
@@ -82,7 +82,7 @@ final class SelectionOutline {
     /**
      * The twelve edges of the box.
      */
-    static void edgeBox(final double x0, final double y0, final double z0, final double x1, final double y1, final double z1, final int color,
+    public static void edgeBox(final double x0, final double y0, final double z0, final double x1, final double y1, final double z1, final int color,
         final float width) {
         final double nx = x0 - INSET, px = x1 + INSET, ny = y0 - INSET, py = y1 + INSET, nz = z0 - INSET, pz = z1 + INSET;
         line(nx, ny, nz, nx, py, nz, color, width);

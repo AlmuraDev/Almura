@@ -10,6 +10,7 @@ package com.almuradev.almura.feature.treefeller;
 import com.almuradev.almura.Almura;
 import com.almuradev.almura.content.def.ContentDefs.TreeDef;
 import com.almuradev.almura.content.registry.ContentTrees;
+import com.almuradev.almura.feature.claim.server.Claims;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -45,8 +46,8 @@ import java.util.Set;
  * <p>
  * Fruit trees are the content's trees that name a fruit block. Only natural leaves count (not {@code persistent}: player placed ones are),
  * so a player's leaves are never touched, and logs of a fruit tree's kind that touch no natural fruit tree leaves (a build) are left alone.
- * Large trees are taken down over several ticks. 3.5 also kept a felled tree inside the claim of the log cut (GriefDefender); that comes
- * back with GriefDefender on 4.0.
+ * Large trees are taken down over several ticks. With GriefDefender, as on 3.5, only the logs and leaves in the claim of the log cut go
+ * (the wilderness counting as one claim), so felling a tree beside a claim never reaches into it.
  */
 public final class ServerTreeFeller {
 
@@ -135,11 +136,12 @@ public final class ServerTreeFeller {
         if (!level.isLoaded(cut.origin) || level.getBlockState(cut.origin).is(cut.log)) {
             return;
         }
-        final Set<BlockPos> logs = findLogs(level, cut.origin, cut.log);
+        final Object claim = Claims.idAt(level, cut.origin);
+        final Set<BlockPos> logs = findLogs(level, cut.origin, cut.log, claim);
         // The cut log is gone too, so leaves are collected from it as well as from the logs being felled
         final Set<BlockPos> felled = new HashSet<>(logs);
         felled.add(cut.origin);
-        final Set<BlockPos> leaves = findLeaves(level, felled, cut.leaves);
+        final Set<BlockPos> leaves = findLeaves(level, felled, cut.leaves, claim);
         // Touching no natural fruit tree leaves: a build made of logs, not a tree
         if (leaves.isEmpty()) {
             return;
@@ -155,9 +157,9 @@ public final class ServerTreeFeller {
     }
 
     /**
-     * Logs of the same kind connected (diagonally too, for branches) to the cut, at or above it.
+     * Logs of the same kind connected (diagonally too, for branches) to the cut, at or above it, in the cut's claim.
      */
-    private static Set<BlockPos> findLogs(final ServerLevel level, final BlockPos origin, final Block log) {
+    private static Set<BlockPos> findLogs(final ServerLevel level, final BlockPos origin, final Block log, final Object claim) {
         final Set<BlockPos> logs = new LinkedHashSet<>();
         final Set<BlockPos> visited = new HashSet<>();
         final Deque<BlockPos> queue = new ArrayDeque<>();
@@ -173,7 +175,7 @@ public final class ServerTreeFeller {
                             || Math.abs(next.getZ() - origin.getZ()) > LOG_SEARCH_RADIUS || !visited.add(next) || !level.isLoaded(next)) {
                             continue;
                         }
-                        if (level.getBlockState(next).is(log)) {
+                        if (level.getBlockState(next).is(log) && claim.equals(Claims.idAt(level, next))) {
                             logs.add(next);
                             queue.add(next);
                         }
@@ -185,9 +187,10 @@ public final class ServerTreeFeller {
     }
 
     /**
-     * Natural leaves and fruit leaves of the tree's kinds reachable from the felled logs through other leaves.
+     * Natural leaves and fruit leaves of the tree's kinds reachable from the felled logs through other leaves, in the cut's claim.
      */
-    private static Set<BlockPos> findLeaves(final ServerLevel level, final Set<BlockPos> felled, final Set<Block> leafBlocks) {
+    private static Set<BlockPos> findLeaves(final ServerLevel level, final Set<BlockPos> felled, final Set<Block> leafBlocks,
+        final Object claim) {
         final Set<BlockPos> leaves = new LinkedHashSet<>();
         final Map<BlockPos, Integer> distance = new HashMap<>();
         final Deque<BlockPos> queue = new ArrayDeque<>();
@@ -207,7 +210,7 @@ public final class ServerTreeFeller {
                     continue;
                 }
                 final BlockState state = level.getBlockState(next);
-                if (leafBlocks.contains(state.getBlock()) && natural(state)) {
+                if (leafBlocks.contains(state.getBlock()) && natural(state) && claim.equals(Claims.idAt(level, next))) {
                     distance.put(next, nextDistance);
                     leaves.add(next);
                     queue.add(next);
