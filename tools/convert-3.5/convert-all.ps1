@@ -238,6 +238,26 @@ function Merge-UserCache {
     $merged = @($added) + @($current)
     [System.IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $merged -Compress -Depth 5), $Utf8)
     Write-Host "  $($added.Count) 3.5 names added, $($current.Count) kept"
+    Merge-UsernameCache $merged
+}
+
+# The same names into NeoForge's usernamecache.json, which never expires: GriefDefender names claim owners from LuckPerms or
+# this file, and shows the UUID of an owner who isn't in either (one who hasn't joined 4.0 yet). Its own entries are kept.
+function Merge-UsernameCache($entries) {
+    $file = Join-Path $Server 'usernamecache.json'
+    $names = [ordered]@{}
+    if (Test-Path $file) {
+        $existing = Get-Content $file -Raw | ConvertFrom-Json
+        if ($existing) { foreach ($p in $existing.PSObject.Properties) { $names[$p.Name] = $p.Value } }
+    }
+    $added = 0
+    foreach ($entry in $entries) {
+        if ($entry.name -like '`[*' -or $names.Contains($entry.uuid)) { continue }
+        $names[$entry.uuid] = $entry.name
+        $added++
+    }
+    [System.IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $names -Depth 5), $Utf8)
+    Write-Host "  usernamecache.json: $added names added, $($names.Count) in all"
 }
 
 # 3.5's worlds that must load while the base world is made, so SGCraft records their symbol and address layout (Sponge's

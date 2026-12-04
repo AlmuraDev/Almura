@@ -41,7 +41,7 @@ The base is kept in `C:\NeoSpongeSrv\almura-convert-baseline` with a clean store
 | Markets | 3.5's stores and exchanges |
 | CustomNPCs | Orilla's and Asgard's NPCs and waypoints, and 3.5's CustomNPCs data (`customnpcs\migrate.py`) |
 | SGCraft | SGCraft's address cells for Orilla |
-| UserCache | 3.5's player names into `usercache.json` |
+| UserCache | 3.5's player names into `usercache.json` and NeoForge's `usernamecache.json` (GriefDefender's claim owner names) |
 | LevelName | `level-name=Dakara` |
 
 Each world's regions convert on 8 threads at once, about 2 GB of memory each (`$ConvertThreads` in `convert-all.ps1`).
