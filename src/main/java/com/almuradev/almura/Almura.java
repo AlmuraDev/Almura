@@ -27,6 +27,7 @@ import com.almuradev.almura.feature.moc.MocDrops;
 import com.almuradev.almura.feature.moc.MocFishing;
 import com.almuradev.almura.feature.claim.server.ServerClaims;
 import com.almuradev.almura.feature.nick.server.ServerNicks;
+import com.almuradev.almura.feature.worldalias.server.WorldAlias;
 import com.almuradev.almura.feature.notification.server.ServerNotifications;
 import com.almuradev.almura.feature.permission.server.SingleplayerOperator;
 import com.almuradev.almura.feature.skills.server.ServerSkills;
@@ -100,6 +101,7 @@ public final class Almura {
         NeoForge.EVENT_BUS.register(new ServerTitles());
         ServerNicks.install();
         ServerClaims.install();
+        WorldAlias.install();
         // Memberships: ranks bought with money or skills (LuckPerms' members track)
         NeoForge.EVENT_BUS.register(new ServerMemberships());
         // Accessories players wear, seen by everyone
