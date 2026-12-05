@@ -10,6 +10,9 @@ package com.almuradev.almura.feature.claim.server;
 import com.almuradev.almura.core.permission.RuntimePermissions;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundAction;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundSave;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundResize;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundStake;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundTrust;
 import com.almuradev.almura.feature.notification.server.ServerNotifications;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -114,5 +117,28 @@ public final class ServerClaims {
         if (Claims.available()) {
             GriefDefenderClaims.action(player, message);
         }
+    }
+
+    public static void resize(final ServerPlayer player, final ServerboundResize message) {
+        if (Claims.available()) {
+            GriefDefenderClaimEditor.resize(player, message);
+        }
+    }
+
+    public static void trust(final ServerPlayer player, final ServerboundTrust message) {
+        if (Claims.available()) {
+            GriefDefenderClaimEditor.trust(player, message);
+        }
+    }
+
+    public static void stake(final ServerPlayer player, final ServerboundStake message) {
+        if (!Claims.available()) {
+            return;
+        }
+        if (!RuntimePermissions.has(player, BASE)) {
+            ServerNotifications.sendPopup(player, TITLE, "Insufficient Permissions to stake a claim!", 3);
+            return;
+        }
+        GriefDefenderClaimBuilder.stake(player, message);
     }
 }

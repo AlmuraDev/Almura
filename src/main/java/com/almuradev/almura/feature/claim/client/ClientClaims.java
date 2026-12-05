@@ -8,12 +8,19 @@
 package com.almuradev.almura.feature.claim.client;
 
 import com.almuradev.almura.feature.claim.network.ClaimMessages.Box;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundBuilder;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundBuilderResult;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundResize;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundTrust;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundData;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundOpen;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundVisuals;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundAction;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundOpen;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundSave;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundResize;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundStake;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundTrust;
 import com.almuradev.almura.feature.menu.InGameScreens;
 import com.almuradev.almura.feature.worldedit.client.SelectionOutline;
 import net.minecraft.client.Minecraft;
@@ -41,6 +48,10 @@ public final class ClientClaims {
     private static List<Box> boxes = List.of();
     private static @Nullable ClientLevel outlineLevel;
     private static @Nullable ClaimScreen screen;
+    private static @Nullable ClaimBuilderScreen builder;
+    // The Claim Builder's planned claim, drawn in the colour the window gives it while the window is open
+    private static @Nullable Box preview;
+    private static int previewColor;
 
     private ClientClaims() {
     }
@@ -59,7 +70,20 @@ public final class ClientClaims {
     static void closed(final ClaimScreen closed) {
         if (screen == closed) {
             screen = null;
+            preview = null;
         }
+    }
+
+    static void closed(final ClaimBuilderScreen closed) {
+        if (builder == closed) {
+            builder = null;
+            preview = null;
+        }
+    }
+
+    static void preview(final @Nullable Box box, final int color) {
+        preview = box;
+        previewColor = color;
     }
 
     // ---- From the server
@@ -75,6 +99,36 @@ public final class ClientClaims {
         final ClaimScreen opened = new ClaimScreen(message.owner(), message.trusted(), message.admin());
         screen = opened;
         InGameScreens.open(opened, Minecraft.getInstance().gui.screen());
+    }
+
+    public static void onBuilder(final ClientboundBuilder message) {
+        // Sent again after a claim couldn't be staked: the open window takes the new balance and claims
+        if (builder != null) {
+            builder.update(message);
+            return;
+        }
+        final ClaimBuilderScreen opened = new ClaimBuilderScreen(message);
+        builder = opened;
+        screen = null;
+        InGameScreens.open(opened, Minecraft.getInstance().gui.screen());
+    }
+
+    public static void onBuilderResult(final ClientboundBuilderResult message) {
+        if (builder != null) {
+            builder.result(message);
+        }
+    }
+
+    public static void onResize(final ClientboundResize message) {
+        if (screen != null) {
+            screen.onResize(message);
+        }
+    }
+
+    public static void onTrust(final ClientboundTrust message) {
+        if (screen != null) {
+            screen.onTrust(message);
+        }
     }
 
     public static void onVisuals(final ClientboundVisuals message) {
@@ -102,6 +156,18 @@ public final class ClientClaims {
         ClientPacketDistributor.sendToServer(action);
     }
 
+    static void stake(final ServerboundStake stake) {
+        ClientPacketDistributor.sendToServer(stake);
+    }
+
+    static void resize(final ServerboundResize resize) {
+        ClientPacketDistributor.sendToServer(resize);
+    }
+
+    static void trust(final ServerboundTrust trust) {
+        ClientPacketDistributor.sendToServer(trust);
+    }
+
     /**
      * Draws the outline the server sent, and forgets the last server's claim on joining another.
      */
@@ -112,36 +178,46 @@ public final class ClientClaims {
             data = ClientboundData.EMPTY;
             boxes = List.of();
             outlineLevel = null;
+            preview = null;
         }
 
         @SubscribeEvent
         public void onSubmitCustomGeometry(final SubmitCustomGeometryEvent event) {
-            if (boxes.isEmpty()) {
+            final Box planned = preview;
+            if (boxes.isEmpty() && planned == null) {
                 return;
             }
             final Minecraft minecraft = Minecraft.getInstance();
             final ClientLevel level = minecraft.level;
+            if (level == null) {
+                return;
+            }
             // The outline belongs to the world it was sent in
-            if (level == null || level != outlineLevel) {
+            if (level != outlineLevel) {
                 boxes = List.of();
                 outlineLevel = null;
-                return;
             }
             final float scale = minecraft.getWindow().getAppropriateLineWidth() / VANILLA_LINE_WIDTH;
             try (Gizmos.TemporaryCollection ignored = minecraft.levelRenderer.collectPerFrameRenderThreadGizmos()) {
+                if (planned != null) {
+                    draw(level, planned, previewColor, scale);
+                }
                 for (final Box box : boxes) {
-                    // Basic claims cover the world's full height; only cuboid claims have their own floor and ceiling
-                    final int y0 = box.cuboid() ? box.minY() : level.getMinY();
-                    final int y1 = box.cuboid() ? box.maxY() + 1 : level.getMaxY() + 1;
-                    final int x0 = box.minX(), z0 = box.minZ(), x1 = box.maxX() + 1, z1 = box.maxZ() + 1;
-                    final int color = color(box.type());
-                    final int size = Math.max(x1 - x0, Math.max(y1 - y0, z1 - z0));
-                    final int step = Math.max(GRID, (size + MAX_GRID_LINES - 1) / MAX_GRID_LINES);
-                    SelectionOutline.fillBox(x0, y0, z0, x1, y1, z1, color);
-                    SelectionOutline.gridBox(x0, y0, z0, x1, y1, z1, step, box.cuboid(), color, GRID_WIDTH * scale);
-                    SelectionOutline.edgeBox(x0, y0, z0, x1, y1, z1, color, EDGE_WIDTH * scale);
+                    draw(level, box, color(box.type()), scale);
                 }
             }
+        }
+
+        private static void draw(final ClientLevel level, final Box box, final int color, final float scale) {
+            // Basic claims cover the world's full height; only cuboid claims have their own floor and ceiling
+            final int y0 = box.cuboid() ? box.minY() : level.getMinY();
+            final int y1 = box.cuboid() ? box.maxY() + 1 : level.getMaxY() + 1;
+            final int x0 = box.minX(), z0 = box.minZ(), x1 = box.maxX() + 1, z1 = box.maxZ() + 1;
+            final int size = Math.max(x1 - x0, Math.max(y1 - y0, z1 - z0));
+            final int step = Math.max(GRID, (size + MAX_GRID_LINES - 1) / MAX_GRID_LINES);
+            SelectionOutline.fillBox(x0, y0, z0, x1, y1, z1, color);
+            SelectionOutline.gridBox(x0, y0, z0, x1, y1, z1, step, box.cuboid(), color, GRID_WIDTH * scale);
+            SelectionOutline.edgeBox(x0, y0, z0, x1, y1, z1, color, EDGE_WIDTH * scale);
         }
 
         // 3.5's colours

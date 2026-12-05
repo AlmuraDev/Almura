@@ -90,6 +90,10 @@ public final class ClientPayloads {
         event.register(ClaimMessages.ClientboundData.TYPE, (payload, context) -> ClientClaims.onData(payload));
         event.register(ClaimMessages.ClientboundOpen.TYPE, (payload, context) -> ClientClaims.onOpen(payload));
         event.register(ClaimMessages.ClientboundVisuals.TYPE, (payload, context) -> ClientClaims.onVisuals(payload));
+        event.register(ClaimMessages.ClientboundBuilder.TYPE, (payload, context) -> ClientClaims.onBuilder(payload));
+        event.register(ClaimMessages.ClientboundBuilderResult.TYPE, (payload, context) -> ClientClaims.onBuilderResult(payload));
+        event.register(ClaimMessages.ClientboundResize.TYPE, (payload, context) -> ClientClaims.onResize(payload));
+        event.register(ClaimMessages.ClientboundTrust.TYPE, (payload, context) -> ClientClaims.onTrust(payload));
         event.register(NickMessages.ClientboundOpen.TYPE, (payload, context) -> ClientNicks.onOpen(payload));
         event.register(MembershipMessages.ClientboundOpen.TYPE, (payload, context) -> ClientMemberships.onOpen(payload));
         event.register(MembershipMessages.ClientboundApplied.TYPE, (payload, context) -> ClientMemberships.onApplied(payload));

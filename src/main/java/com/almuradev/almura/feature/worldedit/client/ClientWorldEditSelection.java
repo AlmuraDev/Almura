@@ -54,6 +54,8 @@ public final class ClientWorldEditSelection {
     private static final int POINT2_COLOR = 0x33CCFF;
     private static final int POLYGON_COLOR = 0xD64DFF;
 
+    private static @Nullable ClientWorldEditSelection instance;
+
     // Set during loading (client setup runs off the main thread), read by the client tick
     private volatile @Nullable CuiChannel channel;
     private @Nullable LocalPlayer player;
@@ -70,6 +72,7 @@ public final class ClientWorldEditSelection {
 
     public static void register(final IEventBus modBus) {
         final ClientWorldEditSelection selection = new ClientWorldEditSelection();
+        instance = selection;
         if (ModList.get().isLoaded(PROTOCOL_MOD)) {
             modBus.addListener((final FMLClientSetupEvent event) -> selection.channel = WorldEditCuiChannel.hook(selection));
         } else {
@@ -148,6 +151,17 @@ public final class ClientWorldEditSelection {
         } catch (final IndexOutOfBoundsException | NumberFormatException ignored) {
             // A message this client doesn't understand; leave the selection as it was
         }
+    }
+
+    /**
+     * @return the corners of the player's WorldEdit cuboid selection (x, y, z each), or null without both corners of one
+     */
+    public static int @Nullable [][] cuboid() {
+        final ClientWorldEditSelection selection = instance;
+        if (selection == null || !"cuboid".equals(selection.shape) || selection.point1 == null || selection.point2 == null) {
+            return null;
+        }
+        return new int[][] {selection.point1.clone(), selection.point2.clone()};
     }
 
     private void reset(final String shape) {

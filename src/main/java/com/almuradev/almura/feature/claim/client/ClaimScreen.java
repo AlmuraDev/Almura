@@ -8,6 +8,7 @@
 package com.almuradev.almura.feature.claim.client;
 
 import com.almuradev.almura.feature.claim.ClaimFlag;
+import com.almuradev.almura.feature.claim.network.ClaimMessages;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundData;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundAction;
 import com.almuradev.almura.feature.menu.AlmuraScreens;
@@ -17,11 +18,13 @@ import com.almuradev.almura.feature.notification.client.ClientNotifications;
 import net.minecraft.client.Minecraft;
 import org.inspirenxe.strata.api.ComponentFactory;
 import org.inspirenxe.strata.api.component.Component;
+import org.inspirenxe.strata.api.control.attribute.item.Selection;
 import org.inspirenxe.strata.api.control.button.Button;
 import org.inspirenxe.strata.api.control.button.CheckBox;
 import org.inspirenxe.strata.api.control.button.CheckState;
 import org.inspirenxe.strata.api.control.display.Label;
 import org.inspirenxe.strata.api.control.field.TextBox;
+import org.inspirenxe.strata.api.control.pane.TabBar;
 import org.inspirenxe.strata.api.control.window.MessageBox;
 import org.inspirenxe.strata.api.control.window.Window;
 import org.inspirenxe.strata.api.layout.Anchor;
@@ -44,12 +47,16 @@ import java.util.Map;
 /**
  * The Claim Manager, as 3.5's {@code ClaimManageScreen}: the claim the player stands in (its name, greeting and farewell, which its owner
  * or an administrator can change), its economy, its Flags and the claim's functions (outline, abandon, sale, spawn). In the wilderness it
- * only says so, and can hide an outline.
+ * says so, can hide an outline, and opens the Claim Builder.
  */
 final class ClaimScreen implements Screen {
 
-    private static final float WIDTH = 550f, HEIGHT = 266f, WILDERNESS_WIDTH = 300f, WILDERNESS_HEIGHT = 125f, MARGIN = 10f;
+    // The tab bar, and the space under it
+    private static final float TAB_HEIGHT = 18f, TAB_GAP = 4f;
+    private static final float WIDTH = 550f, HEIGHT = 266f + TAB_HEIGHT + TAB_GAP, WILDERNESS_WIDTH = 300f, WILDERNESS_HEIGHT = 125f, MARGIN = 10f;
     private static final float BUTTON_HEIGHT = 16f, FIELD_X = 56f, ROW = 15f, ECON_WIDTH = 252f, ECON_HEIGHT = 125f;
+    // Where the Flags tab's second column starts
+    private static final float FLAGS_COLUMN = 200f;
     private static final float FLAGS_WIDTH = 170f, FUNCTIONS_WIDTH = 110f, SIDE_HEIGHT = 6 * ROW + 6f + ECON_HEIGHT, FUNCTION_BUTTON_WIDTH = 100f;
     // The space between the panels and around the bottom row
     private static final float GAP = 6f, BOTTOM = 2f;
@@ -60,7 +67,14 @@ final class ClaimScreen implements Screen {
     // How long a Flags checkbox the player clicked keeps their choice over older values from the server
     private static final long PENDING_MILLIS = 3000;
 
+    private static final int OVERVIEW = 0, FLAGS = 1, RESIZE = 2, TRUST = 3;
+
     private final boolean owner, admin;
+    private final ResizeTab resizeTab;
+    private final TrustTab trustTab = new TrustTab();
+    private int tab = OVERVIEW;
+    private @Nullable TabBar tabs;
+    private @Nullable AnchorPanel flagsPanel, resizePanel, trustPanel;
     private final Map<ClaimFlag, CheckBox> flagBoxes = new EnumMap<>(ClaimFlag.class);
     private final Map<String, Long> pendingFlags = new HashMap<>();
     // Set while the window shows the server's values, so the checkboxes it changes aren't sent back
@@ -72,11 +86,12 @@ final class ClaimScreen implements Screen {
     private @Nullable Label wilderness, forSaleLabel;
     private @Nullable TextBox name, ownerName, greeting, farewell, created, type, size, value, taxRate, taxes, taxBalance, salePrice;
     private @Nullable CheckBox denyMessages, killMonsters;
-    private @Nullable Button visuals, hideVisuals, forSale, save;
+    private @Nullable Button visuals, hideVisuals, stake, forSale, save;
 
     ClaimScreen(final boolean owner, final boolean trusted, final boolean admin) {
         this.owner = owner;
         this.admin = admin;
+        this.resizeTab = new ResizeTab(owner || admin);
     }
 
     @Override
@@ -137,13 +152,21 @@ final class ClaimScreen implements Screen {
             .add(label(factory, "Flags").setAnchor(Anchor.TOP_CENTER).setMargin(0f, 1f, 0f, 0f))
             .add(factory.separator().setAnchor(Anchor.TOP_LEFT).setMargin(4f, 13f, 4f, 0f).setAlignment(HorizontalAlignment.STRETCH,
                 VerticalAlignment.TOP));
-        float flagY = 19f;
+        float flagY = 19f, flagX = 4f;
         for (final ClaimFlag flag : ClaimFlag.values()) {
+            // The original five in the first column; Visitors and Environment, under headings, in the second
+            if (flag == ClaimFlag.FIRST_VISITOR || flag == ClaimFlag.FIRST_ENVIRONMENT) {
+                flagX = FLAGS_COLUMN;
+                flagY = flag == ClaimFlag.FIRST_VISITOR ? 19f : flagY + 6f;
+                flags.add(factory.label(Text.of(flag == ClaimFlag.FIRST_VISITOR ? "Visitors" : "Environment").color(GREEN))
+                    .setAnchor(Anchor.TOP_LEFT).setMargin(flagX, flagY + 1f, 0f, 0f));
+                flagY += 13f;
+            }
             final CheckBox box = checkBox(factory, flag.label);
             box.setTooltip(Text.of(flag.tooltip));
             box.onEvent(CheckBox.CHANGED, event -> this.sendFlag(flag.name(), event.value() == CheckState.CHECKED));
             this.flagBoxes.put(flag, box);
-            flags.add(box.setAnchor(Anchor.TOP_LEFT).setMargin(4f, flagY, 0f, 0f));
+            flags.add(box.setAnchor(Anchor.TOP_LEFT).setMargin(flagX, flagY, 0f, 0f));
             flagY += 14f;
             if (flag == ClaimFlag.PREVENT_MONSTERS) {
                 // A sub-option of Prevent Monsters, indented under it and only usable while it's on
@@ -184,24 +207,40 @@ final class ClaimScreen implements Screen {
         this.claimPanel = factory.anchorPanel()
             .add(details.setAnchor(Anchor.TOP_LEFT).setSize(ECON_WIDTH, 6 * ROW + 6f))
             .add(economy.setAnchor(Anchor.TOP_LEFT).setMargin(0f, 6 * ROW + 6f, 0f, 0f).setSize(ECON_WIDTH, ECON_HEIGHT))
-            // Flags and Claim Functions from the top of the details to the bottom of the Economy Functions box
-            .add(flags.setAnchor(Anchor.TOP_LEFT).setMargin(ECON_WIDTH + GAP, 0f, 0f, 0f).setSize(FLAGS_WIDTH, SIDE_HEIGHT))
-            .add(functions.setAnchor(Anchor.TOP_LEFT).setMargin(ECON_WIDTH + GAP + FLAGS_WIDTH + GAP, 0f, 0f, 0f)
-                .setSize(FUNCTIONS_WIDTH, SIDE_HEIGHT));
+            // Claim Functions from the top of the details to the bottom of the Economy Functions box, out to the window's edge (where the
+            // Flags box was before it got its own tab)
+            .add(functions.setAnchor(Anchor.TOP_LEFT).setMargin(ECON_WIDTH + GAP, 0f, 0f, 0f)
+                .setSize(FLAGS_WIDTH + GAP + FUNCTIONS_WIDTH, SIDE_HEIGHT));
+        this.flagsPanel = flags;
 
         this.wilderness = factory.label(Text.of("Wilderness").color(GREEN)).setTextScale(2.5f);
         this.hideVisuals = button(factory, "Hide Visuals", 80f, () -> ClientClaims.send(ServerboundAction.of(ServerboundAction.VISUALS, false)));
+        this.stake = button(factory, "Stake a Claim", 80f, () -> ClientClaims.send(ServerboundAction.of(ServerboundAction.BUILDER, true)));
+        this.stake.setTooltip(Text.of("Shape and buy a new claim here"));
         this.save = button(factory, "Save", 40f, this::save).setEnabled(canChange);
         final Button close = button(factory, "Close", 40f, this::close);
 
+        this.tabs = factory.tabBar();
+        this.tabs.addTab("Overview").addTab("Flags").addTab("Resize").addTab("Trust");
+        this.tabs.select(OVERVIEW);
+        this.tabs.onEvent(Selection.SELECTED, event -> this.showTab(this.tabs.selectedIndex()));
+        this.resizePanel = this.resizeTab.build(factory);
+        this.trustPanel = this.trustTab.build(factory);
+        final float pagesTop = TAB_HEIGHT + TAB_GAP;
+
         final AnchorPanel content = factory.anchorPanel()
+            .add(this.tabs.setAnchor(Anchor.TOP_LEFT).setSize(WIDTH - 6f, TAB_HEIGHT))
             // The window's height leaves the panels as far above the bottom row as it is from the window's edge. Keep it even: a window
             // centred on a half pixel draws its text fields' text half a pixel up and clips it
-            .add(this.claimPanel.setAnchor(Anchor.FILL).setMargin(0f, 0f, 0f, BUTTON_HEIGHT + BOTTOM))
+            .add(this.claimPanel.setAnchor(Anchor.FILL).setMargin(0f, pagesTop, 0f, BUTTON_HEIGHT + BOTTOM))
+            .add(this.flagsPanel.setAnchor(Anchor.FILL).setMargin(0f, pagesTop, 0f, BUTTON_HEIGHT + BOTTOM + GAP))
+            .add(this.resizePanel.setAnchor(Anchor.FILL).setMargin(0f, pagesTop, 0f, BUTTON_HEIGHT + BOTTOM + GAP))
+            .add(this.trustPanel.setAnchor(Anchor.FILL).setMargin(0f, pagesTop, 0f, BUTTON_HEIGHT + BOTTOM + GAP))
             .add(this.wilderness.setAnchor(Anchor.TOP_CENTER).setMargin(0f, 20f, 0f, 0f))
             // Show Permission Denied Messages on the bottom row, level with Save and Close
             .add(this.denyMessages.setAnchor(Anchor.BOTTOM_LEFT).setMargin(3f, 0f, 0f, BOTTOM + (BUTTON_HEIGHT - 9f) / 2f))
             .add(this.hideVisuals.setAnchor(Anchor.BOTTOM_LEFT).setMargin(0f, 0f, 0f, BOTTOM))
+            .add(this.stake.setAnchor(Anchor.BOTTOM_LEFT).setMargin(84f, 0f, 0f, BOTTOM))
             .add(this.save.setAnchor(Anchor.BOTTOM_RIGHT).setMargin(0f, 0f, 44f, BOTTOM))
             .add(close.setAnchor(Anchor.BOTTOM_RIGHT).setMargin(0f, 0f, 0f, BOTTOM));
 
@@ -230,11 +269,16 @@ final class ClaimScreen implements Screen {
         final Minecraft minecraft = Minecraft.getInstance();
         this.window.setSize(Math.min(wild ? WILDERNESS_WIDTH : WIDTH, minecraft.getWindow().getGuiScaledWidth() - MARGIN),
             Math.min(wild ? WILDERNESS_HEIGHT : HEIGHT, minecraft.getWindow().getGuiScaledHeight() - MARGIN));
-        this.claimPanel.setVisible(!wild);
+        this.tabs.setVisible(!wild);
+        this.claimPanel.setVisible(!wild && this.tab == OVERVIEW);
+        this.flagsPanel.setVisible(!wild && this.tab == FLAGS);
+        this.resizePanel.setVisible(!wild && this.tab == RESIZE);
+        this.trustPanel.setVisible(!wild && this.tab == TRUST);
         this.wilderness.setVisible(wild);
-        this.save.setVisible(!wild);
-        this.denyMessages.setVisible(!wild);
+        this.save.setVisible(!wild && this.tab == OVERVIEW);
+        this.denyMessages.setVisible(!wild && this.tab == OVERVIEW);
         this.hideVisuals.setVisible(wild);
+        this.stake.setVisible(data.wilderness());
         if (wild) {
             return;
         }
@@ -265,6 +309,31 @@ final class ClaimScreen implements Screen {
         } finally {
             this.updating = false;
         }
+    }
+
+    private void showTab(final int tab) {
+        if (tab == this.tab) {
+            return;
+        }
+        final int before = this.tab;
+        this.tab = tab;
+        if (before == RESIZE) {
+            this.resizeTab.shown(false);
+        }
+        if (tab == RESIZE) {
+            this.resizeTab.shown(true);
+        } else if (tab == TRUST) {
+            this.trustTab.shown(true);
+        }
+        this.update();
+    }
+
+    void onResize(final ClaimMessages.ClientboundResize message) {
+        this.resizeTab.update(message);
+    }
+
+    void onTrust(final ClaimMessages.ClientboundTrust message) {
+        this.trustTab.update(message);
     }
 
     private static String typeName(final String type) {

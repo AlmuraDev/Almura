@@ -24,4 +24,16 @@ final class ClaimDefaults {
         }
         LuckPermsClaimDefaults.hook(changed);
     }
+
+    /**
+     * @return LuckPerms' groups (for the Trust tab), none without it
+     */
+    static java.util.List<String> groups() {
+        try {
+            Class.forName("net.luckperms.api.LuckPermsProvider", false, ClaimDefaults.class.getClassLoader());
+        } catch (final ClassNotFoundException e) {
+            return java.util.List.of();
+        }
+        return LuckPermsClaimDefaults.groups();
+    }
 }

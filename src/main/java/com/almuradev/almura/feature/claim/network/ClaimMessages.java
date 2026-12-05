@@ -171,6 +171,11 @@ public final class ClaimMessages {
         public static final int FLAG = 3;
         public static final int DENY_MESSAGES = 4;
         public static final int VISUALS = 5;
+        // Opens the Claim Builder (from the wilderness)
+        public static final int BUILDER = 6;
+        // Asks for what the Resize and Trust tabs show
+        public static final int RESIZE_INFO = 7;
+        public static final int TRUST_INFO = 8;
 
         public static final Type<ServerboundAction> TYPE = AlmuraNetwork.type("claim_action");
         public static final StreamCodec<RegistryFriendlyByteBuf, ServerboundAction> CODEC = StreamCodec.composite(
@@ -183,6 +188,195 @@ public final class ClaimMessages {
 
         @Override
         public Type<ServerboundAction> type() {
+            return TYPE;
+        }
+    }
+
+    // ---- The Claim Builder
+
+    /**
+     * What the player may stake as one claim type ({@code kind}, a {@link ClientboundData} kind): GriefDefender's size limits for them (0
+     * for none), how many claims of the type they have and may have (0 or less for no limit), and what a block costs them.
+     */
+    public record TypeLimits(int kind, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, int used, int limit, double blockCost) {
+
+        public static final StreamCodec<FriendlyByteBuf, TypeLimits> CODEC = StreamCodec.of((buf, limits) -> {
+            buf.writeVarInt(limits.kind);
+            buf.writeVarInt(limits.minX);
+            buf.writeVarInt(limits.minY);
+            buf.writeVarInt(limits.minZ);
+            buf.writeVarInt(limits.maxX);
+            buf.writeVarInt(limits.maxY);
+            buf.writeVarInt(limits.maxZ);
+            buf.writeVarInt(limits.used);
+            buf.writeVarInt(limits.limit);
+            buf.writeDouble(limits.blockCost);
+        }, buf -> new TypeLimits(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
+            buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readDouble()));
+    }
+
+    /**
+     * Opens the Claim Builder: whether claims cost money ({@code economy}) or claim blocks, the player's balance (negative when unknown) and
+     * claim blocks left, the world's height, the types they may stake, the claims around them, and the gap GriefDefender keeps around other
+     * players' claims ({@code unclaimable-block-radius}), so the window can check a claim as it's shaped. The server checks it again when it's
+     * staked.
+     */
+    public record ClientboundBuilder(boolean economy, double balance, int remainingBlocks, int worldMinY, int worldMaxY, int gap,
+        List<TypeLimits> types, List<Box> nearby) implements CustomPacketPayload {
+
+        public static final Type<ClientboundBuilder> TYPE = AlmuraNetwork.type("claim_builder");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundBuilder> CODEC = StreamCodec.of((buf, data) -> {
+            buf.writeBoolean(data.economy);
+            buf.writeDouble(data.balance);
+            buf.writeVarInt(data.remainingBlocks);
+            buf.writeInt(data.worldMinY);
+            buf.writeInt(data.worldMaxY);
+            buf.writeVarInt(data.gap);
+            TypeLimits.CODEC.apply(ByteBufCodecs.list()).encode(buf, data.types);
+            Box.CODEC.apply(ByteBufCodecs.list()).encode(buf, data.nearby);
+        }, buf -> new ClientboundBuilder(buf.readBoolean(), buf.readDouble(), buf.readVarInt(), buf.readInt(), buf.readInt(), buf.readVarInt(),
+            TypeLimits.CODEC.apply(ByteBufCodecs.list()).decode(buf), Box.CODEC.apply(ByteBufCodecs.list()).decode(buf)));
+
+        @Override
+        public Type<ClientboundBuilder> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Whether the claim the Claim Builder sent was staked, and what to tell the player.
+     */
+    public record ClientboundBuilderResult(boolean success, String message) implements CustomPacketPayload {
+
+        public static final Type<ClientboundBuilderResult> TYPE = AlmuraNetwork.type("claim_builder_result");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundBuilderResult> CODEC = StreamCodec.composite(
+            ByteBufCodecs.BOOL, ClientboundBuilderResult::success, ByteBufCodecs.stringUtf8(MAX_TEXT), ClientboundBuilderResult::message,
+            ClientboundBuilderResult::new);
+
+        @Override
+        public Type<ClientboundBuilderResult> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * The Claim Builder's Stake: the claim's type (a {@link ClientboundData} kind), bounds (both corners inclusive; the height only counts
+     * for cuboid claims) and name.
+     */
+    public record ServerboundStake(int kind, boolean cuboid, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, String name)
+        implements CustomPacketPayload {
+
+        public static final Type<ServerboundStake> TYPE = AlmuraNetwork.type("claim_stake");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ServerboundStake> CODEC = StreamCodec.of((buf, stake) -> {
+            buf.writeVarInt(stake.kind);
+            buf.writeBoolean(stake.cuboid);
+            buf.writeInt(stake.minX);
+            buf.writeInt(stake.minY);
+            buf.writeInt(stake.minZ);
+            buf.writeInt(stake.maxX);
+            buf.writeInt(stake.maxY);
+            buf.writeInt(stake.maxZ);
+            buf.writeUtf(stake.name, 64);
+        }, buf -> new ServerboundStake(buf.readVarInt(), buf.readBoolean(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(),
+            buf.readInt(), buf.readInt(), buf.readUtf(64)));
+
+        @Override
+        public Type<ServerboundStake> type() {
+            return TYPE;
+        }
+    }
+
+    // ---- The Claim Manager's Resize tab
+
+    /**
+     * The claim the player stands in (its top level, which Resize changes), its subdivisions (which it must keep inside it), and what the
+     * Claim Builder is told about limits, cost and the claims around it (without this one).
+     */
+    public record ClientboundResize(Box claim, List<Box> children, ClientboundBuilder limits) implements CustomPacketPayload {
+
+        public static final Type<ClientboundResize> TYPE = AlmuraNetwork.type("claim_resize_info");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundResize> CODEC = StreamCodec.composite(
+            Box.CODEC, ClientboundResize::claim, Box.CODEC.apply(ByteBufCodecs.list()), ClientboundResize::children,
+            ClientboundBuilder.CODEC, ClientboundResize::limits, ClientboundResize::new);
+
+        @Override
+        public Type<ClientboundResize> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Resize's Apply: the claim's new bounds, both corners inclusive.
+     */
+    public record ServerboundResize(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) implements CustomPacketPayload {
+
+        public static final Type<ServerboundResize> TYPE = AlmuraNetwork.type("claim_resize");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ServerboundResize> CODEC = StreamCodec.of((buf, resize) -> {
+            buf.writeInt(resize.minX);
+            buf.writeInt(resize.minY);
+            buf.writeInt(resize.minZ);
+            buf.writeInt(resize.maxX);
+            buf.writeInt(resize.maxY);
+            buf.writeInt(resize.maxZ);
+        }, buf -> new ServerboundResize(buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt()));
+
+        @Override
+        public Type<ServerboundResize> type() {
+            return TYPE;
+        }
+    }
+
+    // ---- The Claim Manager's Trust tab
+
+    /**
+     * One trust on a claim: a player (by UUID) or a LuckPerms group (by name), and its level, one of {@link ServerboundTrust}'s.
+     */
+    public record TrustEntry(String id, String name, boolean group, int level) {
+
+        public static final StreamCodec<FriendlyByteBuf, TrustEntry> CODEC = StreamCodec.of((buf, entry) -> {
+            buf.writeUtf(entry.id);
+            buf.writeUtf(entry.name);
+            buf.writeBoolean(entry.group);
+            buf.writeVarInt(entry.level);
+        }, buf -> new TrustEntry(buf.readUtf(), buf.readUtf(), buf.readBoolean(), buf.readVarInt()));
+    }
+
+    /**
+     * The trusts of the claim the player stands in, whether they may change them (and Manager trusts, which only the owner or an
+     * administrator may), and the LuckPerms groups that can be trusted.
+     */
+    public record ClientboundTrust(boolean canChange, boolean canChangeManagers, List<TrustEntry> entries, List<String> groups)
+        implements CustomPacketPayload {
+
+        public static final Type<ClientboundTrust> TYPE = AlmuraNetwork.type("claim_trust");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundTrust> CODEC = StreamCodec.composite(
+            ByteBufCodecs.BOOL, ClientboundTrust::canChange, ByteBufCodecs.BOOL, ClientboundTrust::canChangeManagers,
+            TrustEntry.CODEC.apply(ByteBufCodecs.list()), ClientboundTrust::entries,
+            ByteBufCodecs.stringUtf8(64).apply(ByteBufCodecs.list()), ClientboundTrust::groups, ClientboundTrust::new);
+
+        @Override
+        public Type<ClientboundTrust> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Adds or removes a trust: a player by name (or "everyone"), or a LuckPerms group, at a level.
+     */
+    public record ServerboundTrust(boolean add, boolean group, String name, int level) implements CustomPacketPayload {
+
+        public static final int ACCESSOR = 0;
+        public static final int CONTAINER = 1;
+        public static final int BUILDER = 2;
+        public static final int MANAGER = 3;
+
+        public static final Type<ServerboundTrust> TYPE = AlmuraNetwork.type("claim_trust_change");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ServerboundTrust> CODEC = StreamCodec.composite(
+            ByteBufCodecs.BOOL, ServerboundTrust::add, ByteBufCodecs.BOOL, ServerboundTrust::group, ByteBufCodecs.stringUtf8(64),
+            ServerboundTrust::name, ByteBufCodecs.VAR_INT, ServerboundTrust::level, ServerboundTrust::new);
+
+        @Override
+        public Type<ServerboundTrust> type() {
             return TYPE;
         }
     }

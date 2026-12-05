@@ -77,7 +77,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class GriefDefenderClaims {
 
-    private static final String ADMIN_PERMISSION = "griefdefender.admin.*";
+    static final String ADMIN_PERMISSION = "griefdefender.admin.*";
     // 3.5 showed the wilderness of its protected worlds by this name
     private static final String PROTECTED_AREA = "Server Protected Area";
     private static final Set<String> PROTECTED_WORLDS = Set.of("terraincontrol:asgard", "terraincontrol:orilla");
@@ -140,6 +140,13 @@ final class GriefDefenderClaims {
         dirty = true;
     }
 
+    /**
+     * Claims changed outside GriefDefender's events (the Claim Builder staked one): everyone is sent their claim again.
+     */
+    static void claimsChanged() {
+        dirty = true;
+    }
+
     static void forget(final ServerPlayer player) {
         shown.remove(player.getUUID());
         visualClaims.remove(player.getUUID());
@@ -162,11 +169,11 @@ final class GriefDefenderClaims {
         return claim == null ? Boolean.TRUE : claim.getUniqueId();
     }
 
-    private static @Nullable Claim claimOf(final ServerPlayer player) {
+    static @Nullable Claim claimOf(final ServerPlayer player) {
         return claimAt(player.level(), player.blockPosition());
     }
 
-    private static Claim top(final Claim claim) {
+    static Claim top(final Claim claim) {
         Claim top = claim;
         while (top.isSubdivision() && top.getParent() != null) {
             top = top.getParent();
@@ -290,11 +297,8 @@ final class GriefDefenderClaims {
             ServerNotifications.sendPopup(player, ServerClaims.TITLE, "There are no claims in this world.", 3);
             return;
         }
+        // In the wilderness the window offers the Claim Builder
         final boolean admin = RuntimePermissions.has(player, ADMIN_PERMISSION);
-        if (!admin && claim.isWilderness()) {
-            ServerNotifications.sendPopup(player, ServerClaims.TITLE, "Insufficient permissions to open Claim Manager in Wilderness", 5);
-            return;
-        }
         resend(player);
         PacketDistributor.sendToPlayer(player, new ClientboundOpen(isOwner(player, claim), claim.isUserTrusted(player.getUUID(),
             TrustTypes.MANAGER), admin));
@@ -304,7 +308,7 @@ final class GriefDefenderClaims {
      * The claim owner's name. GriefDefender names an owner LuckPerms hasn't loaded (one who isn't online) by their UUID, so that falls
      * back to NeoForge's username cache.
      */
-    private static String ownerName(final Claim claim) {
+    static String ownerName(final Claim claim) {
         final String name = Objects.requireNonNullElse(claim.getOwnerName(), "");
         final UUID owner = claim.getOwnerUniqueId();
         if (owner != null && name.equalsIgnoreCase(owner.toString())) {
@@ -316,7 +320,7 @@ final class GriefDefenderClaims {
         return name;
     }
 
-    private static boolean isOwner(final ServerPlayer player, final Claim claim) {
+    static boolean isOwner(final ServerPlayer player, final Claim claim) {
         return player.getUUID().equals(claim.getOwnerUniqueId());
     }
 
@@ -352,6 +356,18 @@ final class GriefDefenderClaims {
     static void action(final ServerPlayer player, final ServerboundAction message) {
         if (message.action() == ServerboundAction.VISUALS) {
             toggleVisuals(player, message.value());
+            return;
+        }
+        if (message.action() == ServerboundAction.BUILDER) {
+            GriefDefenderClaimBuilder.open(player);
+            return;
+        }
+        if (message.action() == ServerboundAction.RESIZE_INFO) {
+            GriefDefenderClaimEditor.sendResize(player);
+            return;
+        }
+        if (message.action() == ServerboundAction.TRUST_INFO) {
+            GriefDefenderClaimEditor.sendTrust(player);
             return;
         }
         final Claim claim = changeable(player);
@@ -410,6 +426,15 @@ final class GriefDefenderClaims {
         }
     }
 
+    /**
+     * Shows a claim's outline as Toggle Visuals does (the Claim Builder's new claim).
+     */
+    static void showVisuals(final ServerPlayer player, final Claim claim) {
+        final Claim top = top(claim);
+        visualClaims.put(player.getUUID(), top.getUniqueId());
+        sendVisuals(player, top);
+    }
+
     private static void sendVisuals(final ServerPlayer player, final @Nullable Claim top) {
         final List<Box> boxes = new ArrayList<>();
         if (top != null) {
@@ -421,7 +446,7 @@ final class GriefDefenderClaims {
         PacketDistributor.sendToPlayer(player, new ClientboundVisuals(boxes));
     }
 
-    private static Box box(final Claim claim) {
+    static Box box(final Claim claim) {
         final int type = claim.isAdminClaim() ? ClientboundData.ADMIN
             : claim.isTown() ? ClientboundData.TOWN
             : claim.isSubdivision() ? ClientboundData.SUBDIVISION
@@ -457,6 +482,19 @@ final class GriefDefenderClaims {
             rules.put(ClaimFlag.PREVENT_ENDERMAN_GRIEF, List.of(
                 new FlagRule(Flags.BLOCK_BREAK, ContextKeys.SOURCE, "minecraft:enderman"),
                 new FlagRule(Flags.BLOCK_PLACE, ContextKeys.SOURCE, "minecraft:enderman")));
+            rules.put(ClaimFlag.KEEP_OUT, List.of(new FlagRule(Flags.ENTER_CLAIM, ContextKeys.SOURCE, "minecraft:player")));
+            rules.put(ClaimFlag.NO_ITEM_PICKUP, List.of(new FlagRule(Flags.ITEM_PICKUP, ContextKeys.SOURCE, "minecraft:player")));
+            rules.put(ClaimFlag.PROTECT_ANIMALS, List.of(
+                new FlagRule(Flags.ENTITY_DAMAGE, ContextKeys.SOURCE, "minecraft:player", ContextKeys.TARGET, "#animal")));
+            rules.put(ClaimFlag.STOP_LIQUID_FLOW, List.of(new FlagRule(Flags.LIQUID_FLOW)));
+            // As GriefDefender's own block-trampling preset
+            rules.put(ClaimFlag.STOP_TRAMPLING, List.of(
+                new FlagRule(Flags.COLLIDE_BLOCK, ContextKeys.TARGET, "minecraft:farmland"),
+                new FlagRule(Flags.COLLIDE_BLOCK, ContextKeys.TARGET, "minecraft:turtle_egg")));
+            rules.put(ClaimFlag.STOP_MOB_GRIEF, List.of(
+                new FlagRule(Flags.BLOCK_BREAK, ContextKeys.SOURCE, "#monster"),
+                new FlagRule(Flags.BLOCK_MODIFY, ContextKeys.SOURCE, "#monster"),
+                new FlagRule(Flags.BLOCK_PLACE, ContextKeys.SOURCE, "#monster")));
             flagRules = rules;
         }
         return flagRules;

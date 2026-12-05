@@ -111,6 +111,10 @@ public final class AlmuraNetwork {
         registrar.playToClient(ClaimMessages.ClientboundData.TYPE, ClaimMessages.ClientboundData.CODEC);
         registrar.playToClient(ClaimMessages.ClientboundOpen.TYPE, ClaimMessages.ClientboundOpen.CODEC);
         registrar.playToClient(ClaimMessages.ClientboundVisuals.TYPE, ClaimMessages.ClientboundVisuals.CODEC);
+        registrar.playToClient(ClaimMessages.ClientboundBuilder.TYPE, ClaimMessages.ClientboundBuilder.CODEC);
+        registrar.playToClient(ClaimMessages.ClientboundBuilderResult.TYPE, ClaimMessages.ClientboundBuilderResult.CODEC);
+        registrar.playToClient(ClaimMessages.ClientboundResize.TYPE, ClaimMessages.ClientboundResize.CODEC);
+        registrar.playToClient(ClaimMessages.ClientboundTrust.TYPE, ClaimMessages.ClientboundTrust.CODEC);
         registrar.playToClient(NickMessages.ClientboundOpen.TYPE, NickMessages.ClientboundOpen.CODEC);
         registrar.playToClient(MembershipMessages.ClientboundOpen.TYPE, MembershipMessages.ClientboundOpen.CODEC);
         registrar.playToClient(MembershipMessages.ClientboundApplied.TYPE, MembershipMessages.ClientboundApplied.CODEC);
@@ -169,6 +173,12 @@ public final class AlmuraNetwork {
             ServerClaims.save((ServerPlayer) context.player(), payload));
         registrar.playToServer(ClaimMessages.ServerboundAction.TYPE, ClaimMessages.ServerboundAction.CODEC, (payload, context) ->
             ServerClaims.action((ServerPlayer) context.player(), payload));
+        registrar.playToServer(ClaimMessages.ServerboundStake.TYPE, ClaimMessages.ServerboundStake.CODEC, (payload, context) ->
+            ServerClaims.stake((ServerPlayer) context.player(), payload));
+        registrar.playToServer(ClaimMessages.ServerboundResize.TYPE, ClaimMessages.ServerboundResize.CODEC, (payload, context) ->
+            ServerClaims.resize((ServerPlayer) context.player(), payload));
+        registrar.playToServer(ClaimMessages.ServerboundTrust.TYPE, ClaimMessages.ServerboundTrust.CODEC, (payload, context) ->
+            ServerClaims.trust((ServerPlayer) context.player(), payload));
         registrar.playToServer(NickMessages.ServerboundOpen.TYPE, NickMessages.ServerboundOpen.CODEC, (payload, context) ->
             ServerNicks.open((ServerPlayer) context.player()));
         registrar.playToServer(NickMessages.ServerboundChange.TYPE, NickMessages.ServerboundChange.CODEC, (payload, context) ->

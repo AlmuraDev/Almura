@@ -21,6 +21,19 @@ final class LuckPermsClaimDefaults {
     private LuckPermsClaimDefaults() {
     }
 
+    static java.util.List<String> groups() {
+        try {
+            return LuckPermsProvider.get().getGroupManager().getLoadedGroups().stream()
+                .map(net.luckperms.api.model.group.Group::getName)
+                // GriefDefender's own groups hold its defaults, not players
+                .filter(name -> !name.toLowerCase(java.util.Locale.ROOT).startsWith("griefdefender"))
+                .sorted()
+                .toList();
+        } catch (final IllegalStateException e) {
+            return java.util.List.of();
+        }
+    }
+
     static void hook(final Runnable changed) {
         final LuckPerms luckPerms;
         try {
