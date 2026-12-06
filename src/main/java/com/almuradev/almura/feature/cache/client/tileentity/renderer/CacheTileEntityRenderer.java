@@ -46,7 +46,33 @@ public final class CacheTileEntityRenderer extends TileEntitySpecialRenderer<Sin
         final World world = te.getWorld();
         final IBlockState blockState = world.getBlockState(pos);
 
+        if (!(blockState.getBlock() instanceof CacheBlock)) {
+            return;
+        }
+
+        // Everything we draw sits on the front face, so skip caches seen from behind or with a solid block covering that face
+        final EnumFacing facing = blockState.getValue(BlockHorizontal.FACING);
+        if (!isFrontVisible(facing, x, z) || world.getBlockState(pos.offset(facing)).isOpaqueCube()) {
+            return;
+        }
+
         render(te, x, y, z, blockState);
+    }
+
+    // x and z are the block's corner relative to the camera, so the camera sits at (-x, -z) in block space
+    private static boolean isFrontVisible(final EnumFacing facing, final double x, final double z) {
+        switch (facing) {
+            case SOUTH:
+                return z < -1.0;
+            case NORTH:
+                return z > 0.0;
+            case EAST:
+                return x < -1.0;
+            case WEST:
+                return x > 0.0;
+            default:
+                return true;
+        }
     }
 
     void render(final SingleSlotTileEntity te, final double x, final double y, final double z, final IBlockState blockState) {
