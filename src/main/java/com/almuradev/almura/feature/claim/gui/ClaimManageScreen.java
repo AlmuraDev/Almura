@@ -7,7 +7,6 @@
  */
 package com.almuradev.almura.feature.claim.gui;
 
-import com.almuradev.almura.shared.client.ui.BottomRow;
 import com.almuradev.almura.feature.claim.ClaimFlag;
 import com.almuradev.almura.feature.claim.ClientClaimManager;
 import com.almuradev.almura.feature.claim.ClientClaimVisuals;
@@ -18,6 +17,7 @@ import com.google.common.eventbus.Subscribe;
 import net.malisis.core.client.gui.Anchor;
 import net.malisis.core.client.gui.BasicScreen;
 import net.malisis.core.client.gui.component.UIComponent;
+import net.malisis.core.client.gui.component.container.BasicContainer;
 import net.malisis.core.client.gui.component.container.BasicForm;
 import net.malisis.core.client.gui.component.container.dialog.BasicMessageBox;
 import net.malisis.core.client.gui.component.container.dialog.MessageBoxButtons;
@@ -26,6 +26,7 @@ import net.malisis.core.client.gui.component.decoration.UILabel;
 import net.malisis.core.client.gui.component.decoration.UISeparator;
 import net.malisis.core.client.gui.component.interaction.UIButton;
 import net.malisis.core.client.gui.component.interaction.UICheckBox;
+import net.malisis.core.client.gui.component.interaction.UISelect;
 import net.malisis.core.client.gui.component.interaction.UITextField;
 import net.malisis.core.client.gui.component.interaction.button.builder.UIButtonBuilder;
 import net.malisis.core.client.gui.event.ComponentEvent;
@@ -42,6 +43,7 @@ import org.spongepowered.api.network.ChannelId;
 import javax.inject.Inject;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Locale;
@@ -63,19 +65,36 @@ public final class ClaimManageScreen extends BasicScreen {
     private UITextField claimNameField, claimOwnerField, claimGreetingField, claimFarewellField, claimSizeField, claimValueField, claimTaxField, claimTaxBalanceField;
     private UITextField forSalePriceField, claimTaxRateField, dateCreatedField, claimTypeField;
     private UILabel claimNameLabel, claimForSaleLabel, claimOwnerLabel, claimGreetingLabel, claimFarewellLabel, claimSizeLabel, claimTaxLabel, claimTaxBalanceLabel;
-    private UILabel econTitleLabel, claimValueLabel, claimFunctionsLabel, forSaleLabel, taxRateLabel, dateCreatedLabel, claimTypeLabel, wildernessLabel;
+    private UILabel econTitleLabel, claimValueLabel, claimFunctionsLabel, forSaleLabel, taxRateLabel, dateCreatedLabel, claimTypeLabel, wildernessLabel, notTaxedLabel;
     private UICheckBox showWarningsCheckbox, killMonstersCheckbox;
     private final Map<ClaimFlag, UICheckBox> flagCheckboxes = new EnumMap<>(ClaimFlag.class);
     // Flags checkboxes the player just clicked, by option name, until when their new state is kept over older values from the server.
     private final Map<String, Long> pendingFlags = new HashMap<>();
-    private UIButton buttonVisuals, buttonHideVisuals, buttonAbandon, buttonSetForSale, buttonSetSpawnLocation;
+    private UIButton buttonVisuals, buttonHideVisuals, buttonAbandon, buttonSetForSale, buttonSetSpawnLocation, buttonStake, buttonSave;
+    // Administrators only: the claim's type, which they can change
+    private UISelect<String> typeSelect;
+    private static final String[] TYPES = {"basic", "town", "admin"};
 
-    // Wide enough for the claim details, the Flags section and Claim Functions side by side.
-    private static final int FORM_WIDTH = 580;
+    // Wide enough for the claim details and Economy Functions beside Claim Functions, and for the Resize tab's map.
+    private static final int FORM_WIDTH = 580, WILDERNESS_WIDTH = 300, WILDERNESS_HEIGHT = 125;
+    // The tabs, and the pages under them, as wide as the form inside its padding
+    private static final int TAB_WIDTH = 70, PAGE_TOP = 24, PAGE_WIDTH = FORM_WIDTH - 6, PAGE_HEIGHT = 225;
+    // Where the Flags tab's second column starts
+    private static final int FLAGS_COLUMN = 200;
+    // The gap above the bottom row of buttons, and the buttons
+    private static final int BOTTOM_ROW = 4 + 15;
+    private static final int OVERVIEW = 0, FLAGS = 1, RESIZE = 2, TRUST = 3;
+    private static final String[] TAB_NAMES = {"Overview", "Flags", "Resize", "Trust"};
     private static final String FLAG_CHECKBOX = "checkbox.flag.";
     private static final long PENDING_MILLIS = 3000;
 
     private boolean isOwner, isTrusted, isAdmin, toggleVisuals, closeOnAbandon;
+    private final UIButton[] tabButtons = new UIButton[TAB_NAMES.length];
+    private BasicContainer<?> overviewPage, flagsPage, resizePage, trustPage;
+    private ClaimResizeTab resizeTab;
+    private ClaimTrustTab trustTab;
+    private int tab = OVERVIEW;
+    private int fullHeight = 260;
 
     public ClaimManageScreen(boolean isOwner, boolean isTrusted, boolean isAdmin) {
         this.isOwner = isOwner;
@@ -192,7 +211,6 @@ public final class ClaimManageScreen extends BasicScreen {
         this.econArea.setRightPadding(3);
         this.econArea.setTopPadding(3);
         this.econArea.setLeftPadding(3);
-        this.econArea.setVisible(!clientClaimManager.isWilderness);
 
         this.econTitleLabel = new UILabel("Economy Functions");
         this.econTitleLabel.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(true).scale(1.1F).build());
@@ -237,7 +255,7 @@ public final class ClaimManageScreen extends BasicScreen {
         this.claimTaxRateField.setPosition(125, this.taxRateLabel.getY() - 2, Anchor.LEFT | Anchor.TOP);
         this.claimTaxRateField.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(false).build());
 
-        this.claimTaxLabel = new UILabel("Estimated Taxes:");
+        this.claimTaxLabel = new UILabel("Taxes per day:");
         this.claimTaxLabel.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(true).scale(1.1F).build());
         this.claimTaxLabel.setPosition(15, taxRateLabel.getY() + 15, Anchor.LEFT | Anchor.TOP);
 
@@ -259,6 +277,12 @@ public final class ClaimManageScreen extends BasicScreen {
         this.claimTaxBalanceField.setPosition(125, this.claimTaxBalanceLabel.getY() - 2, Anchor.LEFT | Anchor.TOP);
         this.claimTaxBalanceField.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(false).build());
 
+        // Shown in place of the tax lines for a claim that isn't taxed
+        this.notTaxedLabel = new UILabel("");
+        this.notTaxedLabel.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(true).scale(1.1F).build());
+        this.notTaxedLabel.setPosition(15, this.taxRateLabel.getY(), Anchor.LEFT | Anchor.TOP);
+        this.notTaxedLabel.setVisible(false);
+
         this.forSaleLabel = new UILabel("For Sale Price:");
         this.forSaleLabel.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(true).scale(1.1F).build());
         this.forSaleLabel.setPosition(15, claimTaxBalanceLabel.getY() + 20, Anchor.LEFT | Anchor.TOP);
@@ -272,11 +296,13 @@ public final class ClaimManageScreen extends BasicScreen {
 
         this.econArea.add(econSeparator, econSeparator, econTitleLabel, claimValueLabel, this.claimValueField, this.claimTaxLabel,
             this.claimTaxField, this.claimTaxBalanceLabel, this.claimTaxBalanceField, this.claimSizeLabel,
-            this.claimSizeField, this.forSaleLabel, this.forSalePriceField, this.taxRateLabel, this.claimTaxRateField);
+            this.claimSizeField, this.forSaleLabel, this.forSalePriceField, this.taxRateLabel, this.claimTaxRateField, this.notTaxedLabel);
 
-        // Functions Container
-        this.functionsArea = new BasicForm(110, 200, "");
-        this.functionsArea.setPosition(-10, 5, Anchor.RIGHT | Anchor.TOP);
+        // Functions Container: from the top of the details to the bottom of Economy Functions, out to the edge (where Flags was before it
+        // got its own tab)
+        final int functionsX = this.econArea.getX() + this.econArea.getWidth() + 6;
+        this.functionsArea = new BasicForm(PAGE_WIDTH - functionsX - 7, this.econArea.getY() + this.econArea.getHeight() - 5, "");
+        this.functionsArea.setPosition(functionsX, 5, Anchor.LEFT | Anchor.TOP);
         this.functionsArea.setMovable(false);
         this.functionsArea.setClosable(false);
         this.functionsArea.setBorder(FontColors.WHITE, 1, 185);
@@ -285,7 +311,6 @@ public final class ClaimManageScreen extends BasicScreen {
         this.functionsArea.setRightPadding(3);
         this.functionsArea.setTopPadding(3);
         this.functionsArea.setLeftPadding(3);
-        this.functionsArea.setVisible(!clientClaimManager.isWilderness);
 
         this.claimFunctionsLabel = new UILabel("Claim Functions");
         this.claimFunctionsLabel.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(true).scale(1.1F).build());
@@ -342,11 +367,27 @@ public final class ClaimManageScreen extends BasicScreen {
                 .scale(1.2F)
                 .build());
 
-        this.functionsArea.add(claimFunctionsLabel, functionsSeparator, buttonAbandon, buttonSetForSale, buttonSetSpawnLocation, buttonVisuals, claimForSaleLabel);
+        this.typeSelect = new UISelect<>(110, Arrays.asList(TYPES));
+        this.typeSelect.setLabelFunction(type -> "Type: " + typeName(type));
+        this.typeSelect.setTooltip("Changes the claim's type (administrators only)");
+        this.typeSelect.setPosition(0, buttonSetSpawnLocation.getY() + 22, Anchor.CENTER | Anchor.TOP);
+        this.typeSelect.setVisible(this.isAdmin);
+        this.typeSelect.register(this);
 
-        // Flags Container
-        this.flagsArea = new BasicForm(170, 200, "");
-        this.flagsArea.setPosition(-125, 5, Anchor.RIGHT | Anchor.TOP);
+        // The type select last, so its options open over the rest
+        this.functionsArea.add(claimFunctionsLabel, functionsSeparator, buttonAbandon, buttonSetForSale, buttonSetSpawnLocation, buttonVisuals, claimForSaleLabel,
+            this.typeSelect);
+
+        // The Overview tab: the claim's details, Economy Functions and Claim Functions
+        this.overviewPage = ClaimGui.group(PAGE_WIDTH, PAGE_HEIGHT);
+        this.overviewPage.setPosition(0, PAGE_TOP, Anchor.LEFT | Anchor.TOP);
+        this.overviewPage.add(claimNameLabel, this.claimNameField, this.claimOwnerLabel, this.claimOwnerField, this.claimGreetingLabel,
+            this.claimGreetingField, this.claimFarewellLabel, this.claimFarewellField, this.dateCreatedLabel, this.dateCreatedField,
+            this.claimTypeLabel, this.claimTypeField, this.econArea, this.functionsArea);
+
+        // The Flags tab: the original five in the first column; Visitors and Environment, under headings, in the second
+        this.flagsArea = new BasicForm(PAGE_WIDTH - 14, PAGE_HEIGHT - 7, "");
+        this.flagsArea.setPosition(7, 5, Anchor.LEFT | Anchor.TOP);
         this.flagsArea.setMovable(false);
         this.flagsArea.setClosable(false);
         this.flagsArea.setBorder(FontColors.WHITE, 1, 185);
@@ -355,7 +396,6 @@ public final class ClaimManageScreen extends BasicScreen {
         this.flagsArea.setRightPadding(3);
         this.flagsArea.setTopPadding(3);
         this.flagsArea.setLeftPadding(3);
-        this.flagsArea.setVisible(!clientClaimManager.isWilderness);
 
         final UILabel flagsLabel = new UILabel("Flags");
         flagsLabel.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(true).scale(1.1F).build());
@@ -366,12 +406,21 @@ public final class ClaimManageScreen extends BasicScreen {
         flagsSeparator.setPosition(0, 15, Anchor.TOP | Anchor.CENTER);
 
         this.flagsArea.add(flagsLabel, flagsSeparator);
-        int flagY = 22;
+        int flagY = 22, flagX = 4;
         for (final ClaimFlag flag : ClaimFlag.values()) {
+            if (flag == ClaimFlag.FIRST_VISITOR || flag == ClaimFlag.FIRST_ENVIRONMENT) {
+                flagX = FLAGS_COLUMN;
+                flagY = flag == ClaimFlag.FIRST_VISITOR ? 22 : flagY + 6;
+                final UILabel heading = new UILabel(flag == ClaimFlag.FIRST_VISITOR ? "Visitors" : "Environment");
+                heading.setFontOptions(FontOptions.builder().from(FontColors.GREEN_FO).shadow(true).build());
+                heading.setPosition(flagX, flagY + 1, Anchor.LEFT | Anchor.TOP);
+                this.flagsArea.add(heading);
+                flagY += 13;
+            }
             final UICheckBox checkbox = new UICheckBox();
             checkbox.setText(TextFormatting.WHITE + flag.label);
             checkbox.setTooltip(flag.tooltip);
-            checkbox.setPosition(4, flagY, Anchor.LEFT | Anchor.TOP);
+            checkbox.setPosition(flagX, flagY, Anchor.LEFT | Anchor.TOP);
             checkbox.setName(FLAG_CHECKBOX + flag.name());
             checkbox.register(this);
             this.flagCheckboxes.put(flag, checkbox);
@@ -390,6 +439,27 @@ public final class ClaimManageScreen extends BasicScreen {
                 flagY += 14;
             }
         }
+        this.flagsPage = ClaimGui.group(PAGE_WIDTH, PAGE_HEIGHT);
+        this.flagsPage.setPosition(0, PAGE_TOP, Anchor.LEFT | Anchor.TOP);
+        this.flagsPage.add(this.flagsArea);
+
+        // The Resize and Trust tabs
+        this.resizeTab = new ClaimResizeTab(this, network, clientClaimVisuals, this.isOwner || this.isAdmin);
+        this.resizePage = this.resizeTab.build(PAGE_WIDTH - 14, PAGE_HEIGHT - 7);
+        this.resizePage.setPosition(7, PAGE_TOP + 5, Anchor.LEFT | Anchor.TOP);
+        this.trustTab = new ClaimTrustTab(network);
+        this.trustPage = this.trustTab.build(PAGE_WIDTH - 14, PAGE_HEIGHT - 7);
+        this.trustPage.setPosition(7, PAGE_TOP + 5, Anchor.LEFT | Anchor.TOP);
+
+        for (int i = 0; i < TAB_NAMES.length; i++) {
+            final int which = i;
+            this.tabButtons[i] = new UIButtonBuilder()
+                .width(TAB_WIDTH)
+                .position(7 + i * (TAB_WIDTH + 2), 4)
+                .text(TAB_NAMES[i])
+                .onClick(() -> this.showTab(which))
+                .build("button.tab." + i);
+        }
 
         this.showWarningsCheckbox = new UICheckBox();
         this.showWarningsCheckbox.setText(TextFormatting.WHITE + "Show Permission Denied Messages");
@@ -397,7 +467,6 @@ public final class ClaimManageScreen extends BasicScreen {
         this.showWarningsCheckbox.setChecked(clientClaimManager.showWarnings);
         this.showWarningsCheckbox.setEnabled(this.isOwner || this.isAdmin);
         this.showWarningsCheckbox.setName("checkbox.showwarnings");
-        this.showWarningsCheckbox.setVisible(!clientClaimManager.isWilderness);
         this.showWarningsCheckbox.register(this);
 
         this.buttonHideVisuals = new UIButton();
@@ -407,7 +476,16 @@ public final class ClaimManageScreen extends BasicScreen {
         this.buttonHideVisuals.setName("button.visuals");
         this.buttonHideVisuals.register(this);
 
-        final UIButton buttonSave = new UIButtonBuilder()
+        // In the wilderness: opens the Claim Builder
+        this.buttonStake = new UIButtonBuilder()
+            .anchor(Anchor.LEFT | Anchor.BOTTOM)
+            .text("Stake a Claim")
+            .tooltip("Shape and buy a new claim here")
+            .onClick(() -> network.sendToServer(new ServerboundClaimActionPacket(ServerboundClaimActionPacket.BUILDER)))
+            .build("button.stake");
+        this.buttonStake.setPosition(BasicScreen.getPaddedX(this.buttonHideVisuals, 4), 0, Anchor.LEFT | Anchor.BOTTOM);
+
+        this.buttonSave = new UIButtonBuilder()
             .width(40)
             .x(-45)
             .anchor(Anchor.RIGHT | Anchor.BOTTOM)
@@ -416,9 +494,6 @@ public final class ClaimManageScreen extends BasicScreen {
             .enabled(this.isOwner || this.isAdmin)
             .build("button.save");
 
-        // Dont show save button for wilderness
-        buttonSave.setVisible(!clientClaimManager.isWilderness);
-
         final UIButton buttonClose = new UIButtonBuilder()
             .width(40)
             .anchor(Anchor.RIGHT | Anchor.BOTTOM)
@@ -426,12 +501,15 @@ public final class ClaimManageScreen extends BasicScreen {
             .listener(this)
             .build("button.close");
 
-        // Tall enough for the panels, with the same gap above the bottom buttons as below them
-        BottomRow.fitHeight(this.form, buttonClose, this.econArea, this.functionsArea, this.flagsArea);
+        // Tall enough for the tabs' pages, with the same gap above the bottom buttons as below them
+        // The pages, then a gap and the bottom row (a button reports no height until it is on screen, so it isn't measured)
+        this.form.setSize(FORM_WIDTH, 20 + PAGE_TOP + PAGE_HEIGHT + BOTTOM_ROW + 3);
+        this.fullHeight = this.form.getHeight();
 
-        this.form.add(titleLabel, separator, wildernessLabel, claimNameLabel, this.claimNameField, this.claimOwnerLabel, this.claimOwnerField, this.claimGreetingLabel,
-                this.claimGreetingField, this.claimFarewellLabel, this.claimFarewellField, this.dateCreatedLabel, this.dateCreatedField, this.claimTypeLabel, this.claimTypeField,
-                this.econArea, this.functionsArea, this.flagsArea, this.showWarningsCheckbox, buttonHideVisuals, buttonSave, buttonClose);
+        this.form.add(titleLabel, separator, wildernessLabel);
+        this.form.add(this.tabButtons);
+        this.form.add(this.overviewPage, this.flagsPage, this.resizePage, this.trustPage, this.showWarningsCheckbox, this.buttonHideVisuals,
+            this.buttonStake, this.buttonSave, buttonClose);
 
         updateValues();
 
@@ -479,6 +557,55 @@ public final class ClaimManageScreen extends BasicScreen {
     }
 
     @Subscribe
+    public void onSelect(final UISelect.SelectEvent<?> event) {
+        // Sent before the select changes; a refused change puts it back, and the server's update shows the type it ends up with
+        if (event.getComponent() != this.typeSelect || !(event.getNewValue() instanceof String)) {
+            return;
+        }
+        final String type = (String) event.getNewValue();
+        final String current = clientClaimManager.claimType.toLowerCase(Locale.ROOT);
+        if (type.equals(current)) {
+            return;
+        }
+        final String note = "admin".equals(type) ? " It will have no owner." : "admin".equals(current) ? " You will become its owner." : "";
+        BasicMessageBox.showDialog(this, "Change Claim Type", "Change this claim to " + typeName(type) + "?" + note,
+            MessageBoxButtons.YES_NO, result -> {
+                if (result != MessageBoxResult.YES) {
+                    this.showType();
+                    return;
+                }
+                network.sendToServer(new ServerboundClaimTypePacket(this.mc.player.posX, this.mc.player.posY, this.mc.player.posZ,
+                    hudData.worldName, type));
+            });
+    }
+
+    private static String typeName(final String type) {
+        switch (type) {
+            case "admin":
+                return "Admin";
+            case "town":
+                return "Town";
+            case "subdivision":
+                return "Subdivision";
+            default:
+                return "Basic";
+        }
+    }
+
+    /**
+     * Shows the claim's type in the administrators' select; a subdivision's can't be changed.
+     */
+    private void showType() {
+        final String type = clientClaimManager.claimType.toLowerCase(Locale.ROOT);
+        final boolean changeable = Arrays.asList(TYPES).contains(type);
+        if (changeable) {
+            this.typeSelect.setSelectedOption(type);
+        }
+        this.typeSelect.setEnabled(this.isAdmin && changeable);
+        this.typeSelect.setVisible(this.isAdmin && changeable);
+    }
+
+    @Subscribe
     public void onUIButtonClickEvent(UIButton.ClickEvent event) {
         switch (event.getComponent().getName().toLowerCase()) {
             case "button.visuals":
@@ -490,15 +617,13 @@ public final class ClaimManageScreen extends BasicScreen {
                 break;
 
             case "button.toggleforsale":
-                Double value = Double.valueOf(this.forSalePriceField.getText().replaceAll("[^0-9.]", ""));
+                final double value = clientClaimManager.claimSalePrice;
                 if (!clientClaimManager.isWilderness) {
                     if (!clientClaimManager.isForSale) {
-                        BasicMessageBox.showDialog(this, "List Claim For Sale",
-                            "Do you wish to list this claim for sale?",
-                            MessageBoxButtons.YES_NO, (result) -> {
-                                if (result != MessageBoxResult.YES) return;
-                                network.sendToServer(new ServerboundClaimGuiForSaleRequestPacket(this.mc.player.posX, this.mc.player.posY, this.mc.player.posZ, hudData.worldName, true, value));
-                            });
+                        // Asks for the price, starting from the claim's estimated value
+                        new ClaimSaleScreen(this, clientClaimManager.claimBlockCost * clientClaimManager.claimSize, price ->
+                            network.sendToServer(new ServerboundClaimGuiForSaleRequestPacket(this.mc.player.posX, this.mc.player.posY,
+                                this.mc.player.posZ, hudData.worldName, true, price))).display();
                     } else {
                         BasicMessageBox.showDialog(this, "Delist Claim For Sale",
                             "Do you wish to delist this claim?",
@@ -522,13 +647,11 @@ public final class ClaimManageScreen extends BasicScreen {
                 break;
 
             case "button.abandon":
-                BasicMessageBox.showDialog(this, "Abandon Claim",
-                    "Do you wish to abandon this claim?",
-                    MessageBoxButtons.YES_NO, (result) -> {
-                        if (result != MessageBoxResult.YES) return;
-                        network.sendToServer(new ServerboundClaimGuiAbandonRequestPacket(this.mc.player.posX, this.mc.player.posY, this.mc.player.posZ, hudData.worldName));
-                        this.closeOnAbandon = true;
-                    });
+                // Says what the owner gets back, and warns when it's nothing
+                new ClaimAbandonScreen(this, clientClaimManager.abandonRefund, this.isOwner, clientClaimManager.isAdminClaim, () -> {
+                    network.sendToServer(new ServerboundClaimGuiAbandonRequestPacket(this.mc.player.posX, this.mc.player.posY, this.mc.player.posZ, hudData.worldName));
+                    this.closeOnAbandon = true;
+                }).display();
                 break;
 
             case "button.close":
@@ -541,6 +664,12 @@ public final class ClaimManageScreen extends BasicScreen {
     public void update() {
         super.update();
 
+        // Closed here rather than from the Abandon dialog, which brings this window back as it closes; the claim is gone, so the window goes
+        if (this.closeOnAbandon && this.mc.currentScreen == this) {
+            this.close();
+            return;
+        }
+
         if (this.unlockMouse && this.lastUpdate == 25) {
             Mouse.setGrabbed(false); // Force the mouse to be visible even though Mouse.isGrabbed() is false.  //#BugsUnited.
             this.unlockMouse = false; // Only unlock once per session.
@@ -552,23 +681,35 @@ public final class ClaimManageScreen extends BasicScreen {
     }
 
     public void updateValues() {
+        // Abandoned: nothing left to show, and the window closes on its next tick
         if (closeOnAbandon) {
-            this.close();
+            return;
         }
 
+        final boolean wild = clientClaimManager.isWilderness;
         final DecimalFormat dFormat = new DecimalFormat("###,###,##0.00");
         this.claimForSaleLabel.setVisible(clientClaimManager.isForSale);
         this.showWarningsCheckbox.setChecked(clientClaimManager.showWarnings);
-        this.showWarningsCheckbox.setVisible(!clientClaimManager.isWilderness);
         this.dateCreatedField.setText(clientClaimManager.dateCreated);
         this.claimValueField.setText("$ " + TextFormatting.GREEN + dFormat.format(clientClaimManager.claimBlockCost * clientClaimManager.claimSize));
         this.claimTaxField.setText("$ " + TextFormatting.YELLOW + dFormat.format(clientClaimManager.claimTaxes));
         this.claimTaxBalanceField.setText("$ " + TextFormatting.RED + dFormat.format(clientClaimManager.claimTaxBalance));
         this.forSalePriceField.setText("$ " + TextFormatting.AQUA + dFormat.format(clientClaimManager.claimSalePrice));
+        // The sale price only means something while the claim is for sale
+        this.forSaleLabel.setVisible(clientClaimManager.isForSale);
+        this.forSalePriceField.setVisible(clientClaimManager.isForSale);
         this.claimTaxRateField.setText("$ " + TextFormatting.GOLD + dFormat.format(clientClaimManager.claimTaxRate));
-        this.econArea.setVisible(!clientClaimManager.isWilderness);
-        this.functionsArea.setVisible(!clientClaimManager.isWilderness);
-        this.flagsArea.setVisible(!clientClaimManager.isWilderness);
+        // GriefDefender doesn't tax admin claims (only the claims inside them) or subdivisions (their claim is taxed)
+        final boolean taxed = !clientClaimManager.isAdminClaim && !clientClaimManager.isSubdivision;
+        this.taxRateLabel.setVisible(taxed);
+        this.claimTaxRateField.setVisible(taxed);
+        this.claimTaxLabel.setVisible(taxed);
+        this.claimTaxField.setVisible(taxed);
+        this.claimTaxBalanceLabel.setVisible(taxed);
+        this.claimTaxBalanceField.setVisible(taxed);
+        this.notTaxedLabel.setText(TextFormatting.GRAY + (clientClaimManager.isAdminClaim ? "Admin claims aren't taxed."
+            : "Subdivisions aren't taxed: their claim is."));
+        this.notTaxedLabel.setVisible(!taxed && !wild);
         this.flagCheckboxes.forEach((flag, checkbox) -> {
             this.showFlag(flag.name(), checkbox, flag.in(clientClaimManager.claimFlags));
             checkbox.setEnabled(this.isOwner || this.isAdmin);
@@ -582,13 +723,13 @@ public final class ClaimManageScreen extends BasicScreen {
             this.claimTypeField.setText(TextFormatting.YELLOW + "Town");
         } else if (clientClaimManager.claimType.equalsIgnoreCase("basic")) {
             this.claimTypeField.setText(TextFormatting.GREEN + "Basic");
+        } else if (clientClaimManager.claimType.equalsIgnoreCase("subdivision")) {
+            this.claimTypeField.setText(TextFormatting.AQUA + "Subdivision");
         }
+        this.showType();
 
-        if (this.functionsArea.isVisible()) {
-            this.buttonHideVisuals.setVisible(false);
+        if (!wild) {
             this.buttonVisuals.setEnabled(true);
-        } else {
-            this.buttonHideVisuals.setVisible(true);
         }
 
         if (clientClaimManager.isForSale) {
@@ -601,26 +742,64 @@ public final class ClaimManageScreen extends BasicScreen {
         this.buttonSetForSale.setSize(buttonVisuals.getWidth(), buttonVisuals.getHeight());
         this.buttonSetSpawnLocation.setSize(buttonVisuals.getWidth(), buttonVisuals.getHeight());
 
-        if (clientClaimManager.isWilderness) {
-            this.form.setSize(300, 125);
+        if (wild) {
+            this.form.setSize(WILDERNESS_WIDTH, WILDERNESS_HEIGHT);
         } else {
-            this.form.setSize(FORM_WIDTH, 260);
+            this.form.setSize(FORM_WIDTH, this.fullHeight);
             this.claimSizeField.setText("" + NumberFormat.getNumberInstance(Locale.US).format(clientClaimManager.claimSize));
         }
-        // Update visibility based on whether or not its a real claim or wilderness
-        this.wildernessLabel.setVisible(clientClaimManager.isWilderness);
-        this.claimNameLabel.setVisible(!clientClaimManager.isWilderness);
-        this.claimNameField.setVisible(!clientClaimManager.isWilderness);
-        this.claimOwnerLabel.setVisible(!clientClaimManager.isWilderness);
-        this.claimOwnerField.setVisible(!clientClaimManager.isWilderness);
-        this.claimGreetingLabel.setVisible(!clientClaimManager.isWilderness);
-        this.claimGreetingField.setVisible(!clientClaimManager.isWilderness);
-        this.claimFarewellLabel.setVisible(!clientClaimManager.isWilderness);
-        this.claimFarewellField.setVisible(!clientClaimManager.isWilderness);
-        this.dateCreatedLabel.setVisible(!clientClaimManager.isWilderness);
-        this.dateCreatedField.setVisible(!clientClaimManager.isWilderness);
-        this.claimTypeLabel.setVisible(!clientClaimManager.isWilderness);
-        this.claimTypeField.setVisible(!clientClaimManager.isWilderness);
+        this.showPages();
+    }
+
+    /**
+     * Shows the tab the player chose (nothing but the wilderness and its buttons outside of a claim).
+     */
+    private void showPages() {
+        final boolean wild = clientClaimManager.isWilderness;
+        for (int i = 0; i < this.tabButtons.length; i++) {
+            this.tabButtons[i].setVisible(!wild);
+            this.tabButtons[i].setText((i == this.tab ? TextFormatting.YELLOW : TextFormatting.WHITE) + TAB_NAMES[i]);
+        }
+        this.overviewPage.setVisible(!wild && this.tab == OVERVIEW);
+        this.flagsPage.setVisible(!wild && this.tab == FLAGS);
+        this.resizePage.setVisible(!wild && this.tab == RESIZE);
+        this.trustPage.setVisible(!wild && this.tab == TRUST);
+        this.showWarningsCheckbox.setVisible(!wild && this.tab == OVERVIEW);
+        this.buttonSave.setVisible(!wild && this.tab == OVERVIEW);
+        this.wildernessLabel.setVisible(wild);
+        this.buttonHideVisuals.setVisible(wild);
+        this.buttonStake.setVisible(wild);
+    }
+
+    private void showTab(final int tab) {
+        if (tab == this.tab) {
+            return;
+        }
+        final int before = this.tab;
+        this.tab = tab;
+        if (before == RESIZE) {
+            this.resizeTab.shown(false);
+        }
+        if (tab == RESIZE) {
+            this.resizeTab.shown(true);
+        } else if (tab == TRUST) {
+            this.trustTab.shown(true);
+        }
+        this.showPages();
+    }
+
+    public void onResize(final ClientboundClaimResizePacket message) {
+        this.resizeTab.update(message);
+    }
+
+    public void onTrust(final ClientboundClaimTrustPacket message) {
+        this.trustTab.update(message);
+    }
+
+    @Override
+    protected void onClose() {
+        // The Resize tab's outline goes with the window
+        clientClaimVisuals.preview(null, 0);
     }
 
     @Override

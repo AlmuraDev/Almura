@@ -24,6 +24,8 @@ import org.spongepowered.api.network.PlayerConnection;
 import org.spongepowered.api.network.RemoteConnection;
 import org.spongepowered.api.text.Text;
 
+import java.text.DecimalFormat;
+
 import javax.inject.Inject;
 
 public final class ServerboundClaimGuiAbandonRequestPacketHandler implements MessageHandler<ServerboundClaimGuiAbandonRequestPacket> {
@@ -51,8 +53,11 @@ public final class ServerboundClaimGuiAbandonRequestPacketHandler implements Mes
                 final boolean isAdmin = player.hasPermission(ServerClaimManager.adminPermission);
 
                 if (isOwner || isAdmin) {
-                    this.serverClaimManager.abandonClaim(claim);
-                    this.notificationManager.sendPopupNotification(player, ServerClaimManager.notificationTitle, Text.of("Claim Abandoned!"), 5);
+                    final double refund = this.serverClaimManager.abandonClaim(claim);
+                    final Text result = refund < 0 ? Text.of("The claim couldn't be abandoned.")
+                        : refund > 0 ? Text.of("Claim Abandoned! $" + new DecimalFormat("###,###,##0.00").format(refund) + " returned.")
+                        : Text.of("Claim Abandoned!");
+                    this.notificationManager.sendPopupNotification(player, ServerClaimManager.notificationTitle, result, 5);
                 } else {
                     this.notificationManager.sendPopupNotification(player, ServerClaimManager.notificationTitle, Text.of("Insufficient Permissions!"), 5);
                 }

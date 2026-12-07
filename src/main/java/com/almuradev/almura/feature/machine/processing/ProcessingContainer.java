@@ -59,8 +59,10 @@ public final class ProcessingContainer extends Container {
         this.machineSlots = machine.type().usesWater() ? 4 : 2;
 
         final IItemHandler inventory = machine.getInventory();
-        this.addSlotToContainer(new SlotItemHandler(inventory, ProcessingTileEntity.INPUT_SLOT, 127, 17));
-        this.addSlotToContainer(new SlotItemHandler(inventory, ProcessingTileEntity.OUTPUT_SLOT, 127, 62) {
+        // Where the background's input and output slot frames are: the wash plant's sit 3 pixels further left than the other machines'
+        final int slotX = machine.type().usesWater() ? 124 : 127;
+        this.addSlotToContainer(new SlotItemHandler(inventory, ProcessingTileEntity.INPUT_SLOT, slotX, 17));
+        this.addSlotToContainer(new SlotItemHandler(inventory, ProcessingTileEntity.OUTPUT_SLOT, slotX, 62) {
             @Override
             public boolean isItemValid(@Nonnull final ItemStack stack) {
                 // Output only

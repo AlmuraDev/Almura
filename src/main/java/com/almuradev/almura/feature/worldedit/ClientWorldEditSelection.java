@@ -63,6 +63,17 @@ public final class ClientWorldEditSelection implements Witness {
     private final List<int[]> polygon = new ArrayList<>();
     private int minY, maxY;
 
+    /**
+     * @return the corners of the player's WorldEdit cuboid selection, as {x, y, z} each, or null without one (or for another shape)
+     */
+    @Nullable
+    public int[][] cuboid() {
+        if (!"cuboid".equals(this.shape) || this.point1 == null || this.point2 == null) {
+            return null;
+        }
+        return new int[][] {this.point1.clone(), this.point2.clone()};
+    }
+
     @SubscribeEvent
     public void onClientTick(final TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {

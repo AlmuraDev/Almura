@@ -17,6 +17,10 @@ import com.almuradev.almura.feature.guide.ClientPageManager;
 import com.almuradev.almura.feature.membership.ClientMembershipManager;
 import com.almuradev.almura.feature.nick.ClientNickManager;
 import com.almuradev.almura.feature.notification.history.NotificationHistoryScreen;
+import com.almuradev.almura.feature.servercontrol.client.ServerControlScreen;
+import com.almuradev.almura.feature.servercontrol.network.ServerboundServerControlPacket;
+import com.almuradev.almura.shared.client.GuiConfig;
+import com.almuradev.almura.feature.servercontrol.client.WorldControlScreen;
 import com.almuradev.almura.feature.skills.client.ClientSkillsManager;
 import com.almuradev.almura.feature.skills.client.gui.SkillsScreen;
 import com.almuradev.almura.feature.store.client.ClientStoreManager;
@@ -24,7 +28,9 @@ import com.almuradev.almura.feature.title.ClientTitleManager;
 import net.malisis.core.client.gui.Anchor;
 import net.malisis.core.client.gui.BasicScreen;
 import net.malisis.core.client.gui.component.UIComponent;
+import net.malisis.core.client.gui.component.container.BasicContainer;
 import net.malisis.core.client.gui.component.container.BasicForm;
+import net.malisis.core.client.gui.component.decoration.UIImage;
 import net.malisis.core.client.gui.component.decoration.UILabel;
 import net.malisis.core.client.gui.component.decoration.UISeparator;
 import net.malisis.core.client.gui.component.interaction.UIButton;
@@ -33,11 +39,18 @@ import net.malisis.core.renderer.font.FontOptions;
 import net.malisis.core.util.FontColors;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import javax.inject.Inject;
 
@@ -69,141 +82,69 @@ public final class FeatureScreen extends BasicScreen {
     this.isAdmin = isAdmin;
   }
 
+  // Each section is a column of buttons under its heading
+  // The sun the sky draws, for the clear weather button
+  private static final ResourceLocation SUN = new ResourceLocation("textures/environment/sun.png");
+  private static final int QUICK_SIZE = 22, PICTURE_SIZE = 16;
+  private static final int COLUMN_WIDTH = 130, COLUMN_GAP = 8, BUTTON_WIDTH = 120, HEADING_HEIGHT = 18, BUTTON_SPACING = 18;
+
   @Override
   public void construct() {
     guiscreenBackground = false;
     Keyboard.enableRepeatEvents(true);
 
-    // Main Panel
-    final BasicForm form = new BasicForm(150, 274, "Almura Features");
-
-    if (!isAdmin) {
-      form.setSize(form.getWidth(), 204);
-    }
-
     // The server only sends skills when it runs the Skills plugin
     final boolean hasSkills = !skillsManager.getSkills().isEmpty();
-    if (!hasSkills) {
-      form.setSize(form.getWidth(), form.getHeight() - 18);
+
+    guideButton = button("Guide", "button.guide", () -> guideManager.requestGuideGUI());
+    nicknameButton = button("Nicknames", "button.nickname", () -> nickManager.requestNicknameGUI());
+    titleButton = button("Titles", "button.title.manage", () -> titleManager.requestManageTitlesGui());
+    accessoriesButton = button("Accessories", "button.accessories", () -> accessoryManager.requestGui());
+    membershipButton = button("Memberships", "button.memberships", () -> membershipManager.requestMembershipGUI());
+    bankingButton = button("Banking", "button.banking", () -> bankManager.request(BankAction.OPEN, -1));
+    skillsButton = button("Skills", "button.skills", () -> new SkillsScreen(this).display());
+    notificationsButton = button("Notifications", "button.notifications", () -> new NotificationHistoryScreen(this).display());
+
+    final UIButton playerClaimsButton = button("Player Claims", "button.claim.player", () -> claimManager.requestPlayerClaims());
+    playerClaimsButton.setTooltip("The claims you own: where they are, what they're worth and the taxes they owe");
+    final UIButton adminClaimsButton = button("Admin Claims", "button.claim.admins", () -> claimManager.requestAdminClaims());
+    adminClaimsButton.setTooltip("The server's admin claims: where they are, and teleporting to them");
+    claimButton = button("Claim Management", "button.claim", () -> claimManager.requestClaimGUI());
+    claimButton.setTooltip("The claim you're standing in, or staking a new one");
+
+    manageExchangeButton = button("Manage Exchanges", "button.exchange.manage", () -> exchangeManager.requestExchangeManageGui());
+    manageStoreButton = button("Manage Stores", "button.stores.manage", () -> storeManager.requestStoreManage());
+    final UIButton claimAdminButton = button("Claim Admin Control", "button.claim.admin", () -> claimManager.requestAdminControl());
+    claimAdminButton.setTooltip("Claim prices, sizes and limits for each group");
+    final UIButton serverControlButton = button("Server Control", "button.server.control", ServerControlScreen::request);
+    serverControlButton.setTooltip("Whitelist, allowed players and MOTD");
+    final UIButton worldControlButton = button("World Control", "button.world.control", WorldControlScreen::request);
+    worldControlButton.setTooltip("The server's worlds: load them and teleport to them");
+
+    final List<BasicContainer<?>> columns = new ArrayList<>();
+    final List<UIButton> features = new ArrayList<>(Arrays.asList(guideButton, nicknameButton, titleButton, accessoriesButton,
+        membershipButton, bankingButton));
+    if (hasSkills) {
+      features.add(skillsButton);
+    }
+    features.add(notificationsButton);
+    columns.add(column("Almura Features", features));
+    columns.add(column("Claims", isAdmin ? Arrays.asList(playerClaimsButton, adminClaimsButton, claimButton)
+        : Arrays.asList(playerClaimsButton, claimButton)));
+    if (isAdmin) {
+      columns.add(column("Admin Options", Arrays.asList(manageExchangeButton, manageStoreButton, claimAdminButton, serverControlButton,
+          worldControlButton)));
     }
 
-    // Guide button
-    guideButton = new UIButtonBuilder()
-        .width(100)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .text("Guide")
-        .position(0, 4)
-        .onClick(() -> guideManager.requestGuideGUI())
-        .build("button.guide");
-
-    // Claims button
-    claimButton = new UIButtonBuilder()
-        .width(100)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .position(0, guideButton.getY() + 18)
-        .text("Claim Management")
-        .onClick(() -> claimManager.requestClaimGUI())
-        .build("button.claim");
-
-    // Nickname button
-    nicknameButton = new UIButtonBuilder()
-        .width(100)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .text("Nicknames")
-        .position(0, claimButton.getY() + 18)
-        .onClick(() -> nickManager.requestNicknameGUI())
-        .build("button.nickname");
-
-    // Manage Titles button
-    titleButton = new UIButtonBuilder()
-        .width(100)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .text("Titles")
-        .position(0, nicknameButton.getY() + 18)
-        .onClick(() -> titleManager.requestManageTitlesGui())
-        .build("button.title.manage");
-
-    // Accessories button
-    accessoriesButton = new UIButtonBuilder()
-        .width(100)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .position(0, titleButton.getY() + 18)
-        .text("Accessories")
-        .enabled(true)
-        .onClick(() -> accessoryManager.requestGui())
-        .build("button.accessories");
-
-    // Accessories button
-    membershipButton = new UIButtonBuilder()
-        .width(100)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .position(0, accessoriesButton.getY() + 18)
-        .text("Memberships")
-        .onClick(() -> membershipManager.requestMembershipGUI())
-        .build("button.memberships");
-
-    // Banking button
-    bankingButton = new UIButtonBuilder()
-        .width(100)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .position(0, membershipButton.getY() + 18)
-        .text("Banking")
-        .onClick(() -> bankManager.request(BankAction.OPEN, -1))
-        .build("button.banking");
-
-    // Skills button
-    skillsButton = new UIButtonBuilder()
-        .width(100)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .position(0, bankingButton.getY() + 18)
-        .text("Skills")
-        .visible(hasSkills)
-        .onClick(() -> new SkillsScreen(this).display())
-        .build("button.skills");
-
-    // Notifications button
-    notificationsButton = new UIButtonBuilder()
-        .width(100)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .position(0, (hasSkills ? skillsButton : bankingButton).getY() + 18)
-        .text("Notifications")
-        .onClick(() -> new NotificationHistoryScreen(this).display())
-        .build("button.notifications");
-
-    final UISeparator functionsSeparator = new UISeparator(this);
-    functionsSeparator.setSize(form.getWidth(), 1);
-    functionsSeparator.setPosition(0, notificationsButton.getY() + 22, Anchor.TOP | Anchor.CENTER);
-    functionsSeparator.setVisible(isAdmin);
-
-    final UILabel adminLabel = new UILabel("Administrator");
-    adminLabel.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(true).scale(1.1F).build());
-    adminLabel.setPosition(0, functionsSeparator.getY() + 4, Anchor.TOP | Anchor.CENTER);
-    adminLabel.setVisible(isAdmin);
-
-    final UISeparator functionsSeparator2 = new UISeparator(this);
-    functionsSeparator2.setSize(form.getWidth(), 1);
-    functionsSeparator2.setPosition(0, notificationsButton.getY() + 37, Anchor.TOP | Anchor.CENTER);
-    functionsSeparator2.setVisible(isAdmin);
-
-    // Manage Exchange button
-    manageExchangeButton = new UIButtonBuilder()
-        .width(125)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .position(0, functionsSeparator2.getY() + 10)
-        .visible(isAdmin)
-        .text("Manage Exchanges")
-        .onClick(() -> exchangeManager.requestExchangeManageGui())
-        .build("button.exchange.manage");
-
-    // Server Shop Configuration GUI button
-    manageStoreButton = new UIButtonBuilder()
-        .width(125)
-        .anchor(Anchor.TOP | Anchor.CENTER)
-        .position(0, manageExchangeButton.getY() + 18)
-        .visible(isAdmin)
-        .text("Manage Stores")
-        .onClick(() -> storeManager.requestStoreManage())
-        .build("button.stores.manage");
+    // Main Panel
+    // The form keeps its own padding: its title bar is placed from it when the form is built, so changing it
+    // afterwards leaves a gap at the left of the title bar. The columns are inset instead.
+    final int inset = 3;
+    final BasicForm form = new BasicForm(columns.size() * COLUMN_WIDTH + (columns.size() - 1) * COLUMN_GAP + 6 + inset * 2, 200, "Almura");
+    for (int i = 0; i < columns.size(); i++) {
+      columns.get(i).setPosition(inset + i * (COLUMN_WIDTH + COLUMN_GAP), 0, Anchor.LEFT | Anchor.TOP);
+    }
+    form.add(columns.toArray(new BasicContainer<?>[0]));
 
     // Close button
     final UIButton buttonClose = new UIButtonBuilder()
@@ -213,12 +154,70 @@ public final class FeatureScreen extends BasicScreen {
         .onClick(this::close)
         .build("button.close");
 
-    // Tall enough for the buttons shown, with the same gap above the close button as below it
-    BottomRow.fitHeight(form, isAdmin ? manageStoreButton : notificationsButton, buttonClose);
+    // Administrators' quick buttons at the bottom left, for the world they're in: clear weather, and 7 in the morning
+    final UIButton sunButton = new UIButtonBuilder()
+        .size(QUICK_SIZE)
+        .anchor(Anchor.BOTTOM | Anchor.LEFT)
+        .position(0, 0)
+        .image(picture(new UIImage(GuiConfig.wholeTexture(SUN))))
+        .tooltip("Clears the weather in this world")
+        .visible(isAdmin)
+        .onClick(() -> ServerControlScreen.send(ServerboundServerControlPacket.CLEAR_WEATHER))
+        .build("button.weather.clear");
+    final UIButton clockButton = new UIButtonBuilder()
+        .size(QUICK_SIZE)
+        .anchor(Anchor.BOTTOM | Anchor.LEFT)
+        .position(QUICK_SIZE + 4, 0)
+        .image(picture(new UIImage(new ItemStack(Items.CLOCK))))
+        .tooltip("Sets the time in this world to 7am")
+        .visible(isAdmin)
+        .onClick(() -> ServerControlScreen.send(ServerboundServerControlPacket.MORNING))
+        .build("button.time.morning");
 
-    form.add(guideButton, manageExchangeButton, titleButton, nicknameButton, functionsSeparator, adminLabel, functionsSeparator2, accessoriesButton, membershipButton, bankingButton, skillsButton, notificationsButton, manageStoreButton, claimButton, buttonClose);
+    // Tall enough for the longest column, with the same gap above the bottom buttons as below them
+    BottomRow.fitHeight(form, isAdmin ? sunButton : buttonClose, columns.toArray(new UIComponent[0]));
+    form.add(buttonClose, sunButton, clockButton);
 
     addToScreen(form);
+  }
+
+  private static UIImage picture(final UIImage image) {
+    image.setSize(PICTURE_SIZE, PICTURE_SIZE);
+    return image;
+  }
+
+  private static UIButton button(final String text, final String id, final Runnable onClick) {
+    return new UIButtonBuilder()
+        .width(BUTTON_WIDTH)
+        .anchor(Anchor.TOP | Anchor.CENTER)
+        .text(text)
+        .onClick(onClick)
+        .build(id);
+  }
+
+  /**
+   * A section of the menu: its heading, a line under it, and its buttons below one another.
+   */
+  private BasicContainer<?> column(final String heading, final List<UIButton> buttons) {
+    final BasicContainer<?> column = new BasicContainer<>(COLUMN_WIDTH, HEADING_HEIGHT + buttons.size() * BUTTON_SPACING);
+    column.setBackgroundAlpha(0);
+    column.setPadding(0, 0);
+
+    final UILabel label = new UILabel(heading);
+    label.setFontOptions(FontOptions.builder().from(FontColors.WHITE_FO).shadow(true).scale(1.1F).build());
+    label.setPosition(0, 0, Anchor.TOP | Anchor.CENTER);
+    final UISeparator separator = new UISeparator(false);
+    separator.setSize(COLUMN_WIDTH - 6, 1);
+    separator.setPosition(0, 12, Anchor.TOP | Anchor.CENTER);
+    column.add(label, separator);
+
+    int y = HEADING_HEIGHT;
+    for (final UIButton button : buttons) {
+      button.setPosition(0, y, Anchor.TOP | Anchor.CENTER);
+      column.add(button);
+      y += BUTTON_SPACING;
+    }
+    return column;
   }
 
   @Override

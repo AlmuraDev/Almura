@@ -7,10 +7,21 @@
  */
 package com.almuradev.almura.feature.claim;
 
+import com.almuradev.almura.feature.claim.gui.AdminControlScreen;
+import com.almuradev.almura.feature.claim.gui.ClaimBuilderScreen;
 import com.almuradev.almura.feature.claim.gui.ClaimManageScreen;
+import com.almuradev.almura.feature.claim.gui.PlayerClaimsScreen;
+import com.almuradev.almura.feature.claim.network.ClientboundClaimAdminPacket;
+import com.almuradev.almura.feature.claim.network.ClientboundClaimBuilderPacket;
+import com.almuradev.almura.feature.claim.network.ClientboundClaimBuilderResultPacket;
 import com.almuradev.almura.feature.claim.network.ClientboundClaimDataPacket;
 import com.almuradev.almura.feature.claim.network.ClientboundClaimGuiResponsePacket;
+import com.almuradev.almura.feature.claim.network.ClientboundClaimResizePacket;
+import com.almuradev.almura.feature.claim.network.ClientboundClaimTrustPacket;
 import com.almuradev.almura.feature.claim.network.ClientboundClaimVisualPacket;
+import com.almuradev.almura.feature.claim.network.ClientboundPlayerClaimsPacket;
+import com.almuradev.almura.feature.claim.network.ServerboundClaimActionPacket;
+import com.almuradev.almura.feature.claim.network.ServerboundClaimAdminPacket;
 import com.almuradev.almura.feature.claim.network.ServerboundClaimGuiAbandonRequestPacket;
 import com.almuradev.almura.feature.claim.network.ServerboundClaimGuiFlagsRequestPacket;
 import com.almuradev.almura.feature.claim.network.ServerboundClaimGuiForSaleRequestPacket;
@@ -19,9 +30,22 @@ import com.almuradev.almura.feature.claim.network.ServerboundClaimGuiSaveRequest
 import com.almuradev.almura.feature.claim.network.ServerboundClaimGuiSetSpawnRequestPacket;
 import com.almuradev.almura.feature.claim.network.ServerboundClaimGuiToggleDenyMessagesRequestPacket;
 import com.almuradev.almura.feature.claim.network.ServerboundClaimGuiToggleVisualsRequestPacket;
+import com.almuradev.almura.feature.claim.network.ServerboundClaimResizePacket;
+import com.almuradev.almura.feature.claim.network.ServerboundClaimStakePacket;
+import com.almuradev.almura.feature.claim.network.ServerboundClaimTrustPacket;
+import com.almuradev.almura.feature.claim.network.ServerboundClaimTypePacket;
+import com.almuradev.almura.feature.claim.network.ServerboundPlayerClaimsPacket;
+import com.almuradev.almura.feature.claim.network.handler.ClientboundClaimAdminPacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ClientboundClaimBuilderPacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ClientboundClaimBuilderResultPacketHandler;
 import com.almuradev.almura.feature.claim.network.handler.ClientboundClaimDataPacketHandler;
 import com.almuradev.almura.feature.claim.network.handler.ClientboundClaimGuiResponsePacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ClientboundClaimResizePacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ClientboundClaimTrustPacketHandler;
 import com.almuradev.almura.feature.claim.network.handler.ClientboundClaimVisualPacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ClientboundPlayerClaimsPacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimActionPacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimAdminPacketHandler;
 import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimGuiAbandonRequestPacketHandler;
 import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimGuiFlagsRequestPacketHandler;
 import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimGuiForSaleRequestPacketHandler;
@@ -30,6 +54,11 @@ import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimGuiSav
 import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimGuiSetSpawnRequestPacketHandler;
 import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimGuiToggleDenyMessagesRequestPacketHandler;
 import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimGuiToggleVisualsRequestPacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimResizePacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimStakePacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimTrustPacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ServerboundClaimTypePacketHandler;
+import com.almuradev.almura.feature.claim.network.handler.ServerboundPlayerClaimsPacketHandler;
 import com.almuradev.almura.shared.inject.ClientBinder;
 import com.almuradev.almura.shared.inject.CommonBinder;
 import com.almuradev.almura.shared.plugin.Plugin;
@@ -47,6 +76,12 @@ public final class ClaimModule extends AbstractModule implements CommonBinder {
         this.packet().bind(ClientboundClaimDataPacket.class, binder -> binder.handler(ClientboundClaimDataPacketHandler.class, Platform.Type.CLIENT));
         this.packet().bind(ClientboundClaimGuiResponsePacket.class, binder -> binder.handler(ClientboundClaimGuiResponsePacketHandler.class, Platform.Type.CLIENT));
         this.packet().bind(ClientboundClaimVisualPacket.class, binder -> binder.handler(ClientboundClaimVisualPacketHandler.class, Platform.Type.CLIENT));
+        this.packet().bind(ClientboundClaimBuilderPacket.class, binder -> binder.handler(ClientboundClaimBuilderPacketHandler.class, Platform.Type.CLIENT));
+        this.packet().bind(ClientboundClaimBuilderResultPacket.class, binder -> binder.handler(ClientboundClaimBuilderResultPacketHandler.class, Platform.Type.CLIENT));
+        this.packet().bind(ClientboundClaimResizePacket.class, binder -> binder.handler(ClientboundClaimResizePacketHandler.class, Platform.Type.CLIENT));
+        this.packet().bind(ClientboundClaimTrustPacket.class, binder -> binder.handler(ClientboundClaimTrustPacketHandler.class, Platform.Type.CLIENT));
+        this.packet().bind(ClientboundClaimAdminPacket.class, binder -> binder.handler(ClientboundClaimAdminPacketHandler.class, Platform.Type.CLIENT));
+        this.packet().bind(ClientboundPlayerClaimsPacket.class, binder -> binder.handler(ClientboundPlayerClaimsPacketHandler.class, Platform.Type.CLIENT));
 
         if (SpongeImplHooks.isDeobfuscatedEnvironment()) {
             loadServerModules();
@@ -73,9 +108,19 @@ public final class ClaimModule extends AbstractModule implements CommonBinder {
                         this.packet().bind(ServerboundClaimGuiForSaleRequestPacket.class);
                         this.packet().bind(ServerboundClaimGuiSetSpawnRequestPacket.class);
                         this.packet().bind(ServerboundClaimGuiFlagsRequestPacket.class);
+                        this.packet().bind(ServerboundClaimActionPacket.class);
+                        this.packet().bind(ServerboundClaimStakePacket.class);
+                        this.packet().bind(ServerboundClaimResizePacket.class);
+                        this.packet().bind(ServerboundClaimTrustPacket.class);
+                        this.packet().bind(ServerboundClaimAdminPacket.class);
+                        this.packet().bind(ServerboundClaimTypePacket.class);
+                        this.packet().bind(ServerboundPlayerClaimsPacket.class);
                     }
 
                     this.requestStaticInjection(ClaimManageScreen.class);
+                    this.requestStaticInjection(ClaimBuilderScreen.class);
+                    this.requestStaticInjection(AdminControlScreen.class);
+                    this.requestStaticInjection(PlayerClaimsScreen.class);
                 }
             }
             this.install(new ClientModule());
@@ -93,6 +138,13 @@ public final class ClaimModule extends AbstractModule implements CommonBinder {
         this.packet().bind(ServerboundClaimGuiForSaleRequestPacket.class, binder -> binder.handler(ServerboundClaimGuiForSaleRequestPacketHandler.class, Platform.Type.SERVER));
         this.packet().bind(ServerboundClaimGuiSetSpawnRequestPacket.class, binder -> binder.handler(ServerboundClaimGuiSetSpawnRequestPacketHandler.class, Platform.Type.SERVER));
         this.packet().bind(ServerboundClaimGuiFlagsRequestPacket.class, binder -> binder.handler(ServerboundClaimGuiFlagsRequestPacketHandler.class, Platform.Type.SERVER));
+        this.packet().bind(ServerboundClaimActionPacket.class, binder -> binder.handler(ServerboundClaimActionPacketHandler.class, Platform.Type.SERVER));
+        this.packet().bind(ServerboundClaimStakePacket.class, binder -> binder.handler(ServerboundClaimStakePacketHandler.class, Platform.Type.SERVER));
+        this.packet().bind(ServerboundClaimResizePacket.class, binder -> binder.handler(ServerboundClaimResizePacketHandler.class, Platform.Type.SERVER));
+        this.packet().bind(ServerboundClaimTrustPacket.class, binder -> binder.handler(ServerboundClaimTrustPacketHandler.class, Platform.Type.SERVER));
+        this.packet().bind(ServerboundClaimAdminPacket.class, binder -> binder.handler(ServerboundClaimAdminPacketHandler.class, Platform.Type.SERVER));
+        this.packet().bind(ServerboundClaimTypePacket.class, binder -> binder.handler(ServerboundClaimTypePacketHandler.class, Platform.Type.SERVER));
+        this.packet().bind(ServerboundPlayerClaimsPacket.class, binder -> binder.handler(ServerboundPlayerClaimsPacketHandler.class, Platform.Type.SERVER));
         this.facet().add(ServerClaimManager.class);
     }
 }

@@ -75,6 +75,7 @@ tile.machine.washplant.name=Wash Plant
 item.armor.lighted_helmet.name=Lighted Helmet
 
 gui.almura.machine.energy=Energy: %s / %s EU
+gui.almura.machine.energy_per_wash=Energy: %s / %s EU (%s EU per wash)
 gui.almura.machine.no_power_required=No power required
 gui.almura.machine.progress=Progress: %s%%
 gui.almura.machine.start=Start

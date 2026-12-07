@@ -38,6 +38,9 @@ public final class ClientboundClaimDataPacket implements Message {
     // A bitmask of ClaimFlag.bit().
     public int claimFlags;
     public boolean killMonsters;
+    // What abandoning the claim returns to its owner; NO_ECONOMY when claims cost claim blocks rather than money
+    public double abandonRefund;
+    public static final double NO_ECONOMY = -1;
 
     public ClientboundClaimDataPacket() {
     }
@@ -45,7 +48,8 @@ public final class ClientboundClaimDataPacket implements Message {
     public ClientboundClaimDataPacket(final boolean isClaim, final String claimName, final String claimOwner, final boolean isWilderness, final boolean isTownClaim, final boolean isAdminClaim, final boolean isBasicClaim, final boolean isSubdivision,
             final double claimEconBalance, final String claimGreeting, final String claimFarewell, final String dateCreated, final String claimType, final int claimSize, final boolean isForSale,
             final boolean showWarnings, final double claimTaxRate, final double claimTaxes, final double claimBlockCost, final double claimBlockSell, final boolean hasWECUI,
-            final double claimTaxBalance, final double claimSalePrice, final int claimFlags, final boolean killMonsters) {
+            final double claimTaxBalance, final double claimSalePrice, final int claimFlags, final boolean killMonsters,
+            final double abandonRefund) {
         this.isClaim = isClaim;
         this.claimName = claimName;
         this.claimOwner = claimOwner;
@@ -71,6 +75,7 @@ public final class ClientboundClaimDataPacket implements Message {
         this.claimSalePrice = claimSalePrice;
         this.claimFlags = claimFlags;
         this.killMonsters = killMonsters;
+        this.abandonRefund = abandonRefund;
     }
 
     @Override
@@ -100,6 +105,7 @@ public final class ClientboundClaimDataPacket implements Message {
         this.claimSalePrice = buf.readDouble();
         this.claimFlags = buf.readInteger();
         this.killMonsters = buf.readBoolean();
+        this.abandonRefund = buf.readDouble();
     }
 
     @Override
@@ -129,5 +135,6 @@ public final class ClientboundClaimDataPacket implements Message {
         buf.writeDouble(this.claimSalePrice);
         buf.writeInteger(this.claimFlags);
         buf.writeBoolean(this.killMonsters);
+        buf.writeDouble(this.abandonRefund);
     }
 }

@@ -17,5 +17,6 @@ public final class TreeFellerModule extends AbstractModule implements CommonBind
     @Override
     protected void configure() {
         this.facet().add(ServerTreeFellerManager.class);
+        this.facet().add(SaplingOwnerManager.class);
     }
 }

@@ -41,16 +41,19 @@ public final class ProcessingGui extends GuiContainer {
     // Machines that use water: the same, plus the water container slots and the water gauge (from the Paydirt wash plant)
     private static final ResourceLocation WATER_BACKGROUND = new ResourceLocation(Almura.ID, "textures/gui/machine/washplant.png");
 
-    // Power meter: frame on the background, fill sprite at (208, 0)
-    private static final int ENERGY_FRAME_X = 18, ENERGY_FRAME_Y = 40, ENERGY_FRAME_WIDTH = 32, ENERGY_FRAME_HEIGHT = 17;
-    private static final int ENERGY_X = 22, ENERGY_Y = 44, ENERGY_WIDTH = 24, ENERGY_HEIGHT = 9;
+    // Power meter: frame on the background, fill sprite at (208, 0). The wash plant's frame and well sit a pixel further left than the
+    // other machines' (see the constructor).
+    private static final int ENERGY_FRAME_Y = 40, ENERGY_FRAME_HEIGHT = 17;
+    private static final int ENERGY_Y = 44, ENERGY_WIDTH = 24, ENERGY_HEIGHT = 9;
     private static final int ENERGY_U = 208, ENERGY_V = 0;
+    private final int energyFrameX, energyFrameWidth, energyX;
     // Progress icon: fills left to right with the sprite at (176, 0)
     private static final int PROGRESS_X = 124, PROGRESS_Y = 38, PROGRESS_WIDTH = 20, PROGRESS_HEIGHT = 19;
     private static final int PROGRESS_U = 176, PROGRESS_V = 0;
-    // Water gauge: the inside of the gauge frame, filled from the bottom with the sprite at (196, 0)
-    private static final int WATER_FRAME_X = 82, WATER_FRAME_Y = 20, WATER_FRAME_WIDTH = 17, WATER_FRAME_HEIGHT = 52;
-    private static final int WATER_X = 84, WATER_BOTTOM = 70, WATER_WIDTH = 12, WATER_HEIGHT = 47;
+    // Water gauge: the gauge frame, and its well (x 86 to 97, y 24 to 70) filled from the bottom with the sprite at (196, 0), whose tick
+    // marks then line up with the frame's
+    private static final int WATER_FRAME_X = 82, WATER_FRAME_Y = 20, WATER_FRAME_WIDTH = 20, WATER_FRAME_HEIGHT = 55;
+    private static final int WATER_X = 86, WATER_BOTTOM = 71, WATER_WIDTH = 12, WATER_HEIGHT = 47;
     private static final int WATER_U = 196, WATER_V = 0;
     // Output preview and selector, with Start / Stop below, in the empty middle of the background; machines that use water have the
     // gauge there, so theirs sits in the empty top left instead
@@ -58,6 +61,7 @@ public final class ProcessingGui extends GuiContainer {
     private final int previewX, previewY, arrowY, previousX, nextX;
     private static final int START_X = 62, START_Y = 50, START_WIDTH = 52, START_HEIGHT = 20;
     private static final DecimalFormat CHANCE_FORMAT = new DecimalFormat("0.##");
+    private static final DecimalFormat ENERGY_FORMAT = new DecimalFormat("0.##");
 
     private final ProcessingContainer container;
     private final InventoryPlayer playerInventory;
@@ -77,12 +81,18 @@ public final class ProcessingGui extends GuiContainer {
             this.arrowY = 17;
             this.previousX = 10;
             this.nextX = 42;
+            this.energyFrameX = 17;
+            this.energyFrameWidth = 33;
+            this.energyX = 21;
         } else {
             this.previewX = 79;
             this.previewY = 26;
             this.arrowY = 24;
             this.previousX = 60;
             this.nextX = 104;
+            this.energyFrameX = 18;
+            this.energyFrameWidth = 32;
+            this.energyX = 22;
         }
     }
 
@@ -120,11 +130,19 @@ public final class ProcessingGui extends GuiContainer {
         this.renderHoveredToolTip(mouseX, mouseY);
 
         final ItemStack preview = this.preview();
-        if (this.isPointInRegion(ENERGY_FRAME_X, ENERGY_FRAME_Y, ENERGY_FRAME_WIDTH, ENERGY_FRAME_HEIGHT, mouseX, mouseY)) {
-            final String text = this.requiresPower()
-                    ? I18n.format("gui.almura.machine.energy", this.container.property(ProcessingContainer.PROPERTY_ENERGY),
-                    this.container.property(ProcessingContainer.PROPERTY_CAPACITY))
-                    : I18n.format("gui.almura.machine.no_power_required");
+        if (this.isPointInRegion(this.energyFrameX, ENERGY_FRAME_Y, this.energyFrameWidth, ENERGY_FRAME_HEIGHT, mouseX, mouseY)) {
+            final String text;
+            if (!this.requiresPower()) {
+                text = I18n.format("gui.almura.machine.no_power_required");
+            } else if (this.usesWater()) {
+                // The wash plant also says what a wash uses, as its water gauge does
+                text = I18n.format("gui.almura.machine.energy_per_wash", this.container.property(ProcessingContainer.PROPERTY_ENERGY),
+                        this.container.property(ProcessingContainer.PROPERTY_CAPACITY),
+                        ENERGY_FORMAT.format(ProcessingTileEntity.ENERGY_PER_TICK * ProcessingTileEntity.PROCESS_TICKS));
+            } else {
+                text = I18n.format("gui.almura.machine.energy", this.container.property(ProcessingContainer.PROPERTY_ENERGY),
+                        this.container.property(ProcessingContainer.PROPERTY_CAPACITY));
+            }
             this.drawHoveringText(Collections.singletonList(text), mouseX, mouseY);
         } else if (this.usesWater() && this.isPointInRegion(WATER_FRAME_X, WATER_FRAME_Y, WATER_FRAME_WIDTH, WATER_FRAME_HEIGHT, mouseX, mouseY)) {
             this.drawHoveringText(Collections.singletonList(I18n.format("gui.almura.machine.water",
@@ -171,7 +189,7 @@ public final class ProcessingGui extends GuiContainer {
         final int energy = this.requiresPower() ? this.scaled(this.container.property(ProcessingContainer.PROPERTY_ENERGY),
                 this.container.property(ProcessingContainer.PROPERTY_CAPACITY), ENERGY_WIDTH) : ENERGY_WIDTH;
         if (energy > 0) {
-            this.drawTexturedModalRect(left + ENERGY_X, top + ENERGY_Y, ENERGY_U, ENERGY_V, energy, ENERGY_HEIGHT);
+            this.drawTexturedModalRect(left + this.energyX, top + ENERGY_Y, ENERGY_U, ENERGY_V, energy, ENERGY_HEIGHT);
         }
 
         // Water gauge fills from the bottom

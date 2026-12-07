@@ -52,6 +52,7 @@ import org.spongepowered.api.scheduler.Task;
 import org.spongepowered.api.service.economy.Currency;
 import org.spongepowered.api.service.economy.EconomyService;
 import org.spongepowered.api.service.economy.account.UniqueAccount;
+import org.spongepowered.api.service.economy.transaction.ResultType;
 import org.spongepowered.api.text.Text;
 import org.spongepowered.api.world.Location;
 import org.spongepowered.api.world.World;
@@ -61,6 +62,7 @@ import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -264,20 +266,21 @@ public final class ServerClaimManager implements Witness {
 
     protected void sendUpdate(final Player player, Claim claim) {
         if (GriefDefender.getCore() != null) {
-            boolean isWorldOrilla = false;
-            boolean isWorldAsgard = false;
-
-            if (Sponge.getServer().getWorld("Orilla").isPresent()) {
-                isWorldOrilla = Sponge.getServer().getWorld("Orilla").get().getUniqueId() == claim.getWorldUniqueId();
+            // A delayed update may reach a player who has since left
+            if (player == null || !player.isOnline()) {
+                return;
             }
-            if (Sponge.getServer().getWorld("Asgard").isPresent()) {
-                isWorldAsgard = Sponge.getServer().getWorld("Asgard").get().getUniqueId() == claim.getWorldUniqueId();
+            if (claim == null) {
+                // This is intended to catch when a delayed task is sent to this method and claim is purposely left null.
+                claim = GriefDefender.getCore().getClaimManager(player.getWorld().getUniqueId()).getClaimAt(player.getLocation().getBlockX(), player.getLocation().getBlockY(), player.getLocation().getBlockZ());
             }
+            if (claim == null) {
+                return;
+            }
+            final UUID claimWorld = claim.getWorldUniqueId();
+            final boolean isWorldOrilla = Sponge.getServer().getWorld("Orilla").map(world -> world.getUniqueId().equals(claimWorld)).orElse(false);
+            final boolean isWorldAsgard = Sponge.getServer().getWorld("Asgard").map(world -> world.getUniqueId().equals(claimWorld)).orElse(false);
             if (GriefDefender.getPermissionManager() != null) {
-                if (claim == null) {
-                    // This is intended to catch when a delayed task is sent to this method and claim is purposely left null.
-                    claim = GriefDefender.getCore().getClaimManager(player.getWorld().getUniqueId()).getClaimAt(player.getLocation().getBlockX(), player.getLocation().getBlockY(), player.getLocation().getBlockZ());
-                }
                 if (claim != null) {
                     boolean isClaim = true;
                     boolean hasWECUI = false;
@@ -364,7 +367,7 @@ public final class ServerClaimManager implements Witness {
                     }
 
                     if (!claim.isWilderness()) {
-                        claimSize = claim.getArea();
+                        claimSize = claim.getClaimBlocks();
                     }
 
                     // Set custom Claim Name for Protected Area's
@@ -377,7 +380,8 @@ public final class ServerClaimManager implements Witness {
                             System.out.println("Sending Claim packet update to: [" + player.getName() + "] for Claim: [" + claim.getDisplayName() +"] Wilderness: [" + isWilderness + "]");
                         this.network.sendTo(player, new ClientboundClaimDataPacket(isClaim, claimName, claimOwner, isWilderness, isTownClaim, isAdminClaim, isBasicClaim, isSubdivision, claimEconBalance, claimGreeting, claimFarewell, dateCreated, claimType, claimSize,
                                 isForSale, showWarnings, claimTaxRate, claimTaxes, claimBlockCost, claimBlockSell, hasWECUI, claimTaxBalance, claimSalePrice,
-                                isWilderness ? 0 : this.getFlags(claim), !isWilderness && this.isKillMonsters(claim)));
+                                isWilderness ? 0 : this.getFlags(claim), !isWilderness && this.isKillMonsters(claim),
+                                GriefDefender.getCore().isEconomyModeEnabled() ? this.abandonRefund(claim) : ClientboundClaimDataPacket.NO_ECONOMY));
                     }
                 }
             }
@@ -396,13 +400,20 @@ public final class ServerClaimManager implements Witness {
         }
     }
 
+    /**
+     * Shows a claim's outline as Toggle Visuals does (the Claim Builder's new claim, or the claim a new one would overlap).
+     */
+    public void showVisuals(final Player player, final Claim claim) {
+        this.toggleVisuals(player, claim, true);
+    }
+
     // Almura draws the outline itself; an empty packet clears it.
     private void sendVisuals(final Player player, @Nullable final Claim top) {
         final ClientboundClaimVisualPacket packet = new ClientboundClaimVisualPacket();
         if (top != null) {
-            packet.boxes.add(this.visualBox(top));
+            packet.boxes.add(visualBox(top));
             for (final Claim child : top.getChildren(true)) {
-                packet.boxes.add(this.visualBox(child));
+                packet.boxes.add(visualBox(child));
             }
         }
         this.network.sendTo(player, packet);
@@ -461,6 +472,19 @@ public final class ServerClaimManager implements Witness {
             rules.put(ClaimFlag.PREVENT_ENDERMAN_GRIEF, Arrays.asList(
                 new FlagRule(Flags.BLOCK_BREAK, ContextKeys.SOURCE, "minecraft:enderman"),
                 new FlagRule(Flags.BLOCK_PLACE, ContextKeys.SOURCE, "minecraft:enderman")));
+            // Visitors: GriefDefender lets players the claim trusts past these
+            rules.put(ClaimFlag.KEEP_OUT, Collections.singletonList(new FlagRule(Flags.ENTER_CLAIM, ContextKeys.SOURCE, "minecraft:player")));
+            rules.put(ClaimFlag.NO_ITEM_PICKUP, Collections.singletonList(new FlagRule(Flags.ITEM_PICKUP, ContextKeys.SOURCE, "minecraft:player")));
+            rules.put(ClaimFlag.PROTECT_ANIMALS, Collections.singletonList(
+                new FlagRule(Flags.ENTITY_DAMAGE, ContextKeys.SOURCE, "minecraft:player", ContextKeys.TARGET, "#animal")));
+            // Environment
+            rules.put(ClaimFlag.STOP_LIQUID_FLOW, Collections.singletonList(new FlagRule(Flags.LIQUID_FLOW)));
+            // As GriefDefender's own block-trampling preset (1.12 has no turtle eggs)
+            rules.put(ClaimFlag.STOP_TRAMPLING, Collections.singletonList(new FlagRule(Flags.COLLIDE_BLOCK, ContextKeys.TARGET, "minecraft:farmland")));
+            rules.put(ClaimFlag.STOP_MOB_GRIEF, Arrays.asList(
+                new FlagRule(Flags.BLOCK_BREAK, ContextKeys.SOURCE, "#monster"),
+                new FlagRule(Flags.BLOCK_MODIFY, ContextKeys.SOURCE, "#monster"),
+                new FlagRule(Flags.BLOCK_PLACE, ContextKeys.SOURCE, "#monster")));
             flagRules = rules;
         }
         return flagRules;
@@ -636,7 +660,7 @@ public final class ServerClaimManager implements Witness {
         }
     }
 
-    private static Claim topClaim(final Claim claim) {
+    public static Claim topClaim(final Claim claim) {
         Claim top = claim;
         while (top.isSubdivision() && top.getParent() != null) {
             top = top.getParent();
@@ -644,7 +668,7 @@ public final class ServerClaimManager implements Witness {
         return top;
     }
 
-    private ClientboundClaimVisualPacket.Box visualBox(final Claim claim) {
+    public static ClientboundClaimVisualPacket.Box visualBox(final Claim claim) {
         final byte type;
         if (claim.isAdminClaim()) {
             type = ClientboundClaimVisualPacket.ADMIN;
@@ -663,7 +687,7 @@ public final class ServerClaimManager implements Witness {
     // The corners are read by reflection: the API jar Almura compiles against returns GriefDefender's relocated Vector3i
     // (com.griefdefender.lib.flowpowered), while the GriefDefender on the server returns Sponge's com.flowpowered one, so a direct call fails
     // with NoSuchMethodError.
-    private static int[] corner(final Claim claim, final String method) {
+    public static int[] corner(final Claim claim, final String method) {
         try {
             final Object vector = Claim.class.getMethod(method).invoke(claim);
             final Class<?> type = vector.getClass();
@@ -716,8 +740,16 @@ public final class ServerClaimManager implements Witness {
         return null;
     }
 
+    /**
+     * Whether GriefDefender taxes the claim itself: its daily tax skips admin claims (only the claims inside them are taxed), subdivisions
+     * (their claim is) and the wilderness.
+     */
+    public static boolean isTaxed(final Claim claim) {
+        return !claim.isAdminClaim() && !claim.isSubdivision() && !claim.isWilderness();
+    }
+
     public double claimTaxRate(final Claim claim) {
-        if (claim != null) {
+        if (claim != null && isTaxed(claim)) {
             PlayerData playerData = GriefDefender.getCore().getPlayerData(claim.getWorldUniqueId(), claim.getOwnerUniqueId());
             return playerData != null ? playerData.getTaxRate(claim.getType()) : 0;
         }
@@ -725,7 +757,7 @@ public final class ServerClaimManager implements Witness {
     }
 
     public double claimTaxes(final Claim claim) {
-        if (claim != null) {
+        if (claim != null && isTaxed(claim)) {
             PlayerData playerData = GriefDefender.getCore().getPlayerData(claim.getWorldUniqueId(), claim.getOwnerUniqueId());
             final double taxRate = playerData != null ? playerData.getTaxRate(claim.getType()) : 0;
             return claim.getClaimBlocks() * taxRate;
@@ -770,10 +802,48 @@ public final class ServerClaimManager implements Witness {
     }
 
     // Functions
-    public void abandonClaim(final Claim claim) {
-        if (claim != null) {
-            claim.getClaimManager().deleteClaim(claim);
+    /**
+     * Abandons the claim, and pays its owner back what GriefDefender's own abandon command would ({@link #abandonRefund}).
+     *
+     * @return what was paid back, or a negative number when the claim couldn't be abandoned
+     */
+    public double abandonClaim(final Claim claim) {
+        if (claim == null) {
+            return -1;
         }
+        final double refund = GriefDefender.getCore().isEconomyModeEnabled() ? this.abandonRefund(claim) : 0;
+        final UUID owner = claim.getOwnerUniqueId();
+        if (!claim.getClaimManager().deleteClaim(claim).successful()) {
+            return -1;
+        }
+        if (refund <= 0 || owner == null) {
+            return 0;
+        }
+        final EconomyService service = Sponge.getServiceManager().provide(EconomyService.class).orElse(null);
+        final UniqueAccount account = service == null ? null : service.getOrCreateAccount(owner).orElse(null);
+        if (account == null || account.deposit(service.getDefaultCurrency(), BigDecimal.valueOf(refund),
+            Sponge.getCauseStackManager().getCurrentCause()).getResult() != ResultType.SUCCESS) {
+            this.logger.error("Couldn't pay " + owner + " back " + refund + " for their abandoned claim");
+            return 0;
+        }
+        return refund;
+    }
+
+    /**
+     * What GriefDefender's abandon command pays back for a claim in economy mode: the owner's {@code abandon-return-ratio} of what its
+     * blocks cost them. Admin claims, subdivisions and claims that don't take claim blocks return nothing.
+     */
+    public double abandonRefund(final Claim claim) {
+        if (claim == null || claim.isWilderness() || claim.isAdminClaim() || claim.isSubdivision() || !claim.getData().requiresClaimBlocks()
+            || claim.getOwnerUniqueId() == null) {
+            return 0;
+        }
+        final PlayerData owner = GriefDefender.getCore().getPlayerData(claim.getWorldUniqueId(), claim.getOwnerUniqueId());
+        if (owner == null) {
+            return 0;
+        }
+        final double refund = owner.getAbandonedReturnRatio(claim.getType()) * claim.getClaimBlocks() * owner.getEconomyClaimBlockCost();
+        return Math.max(0, Math.round(refund * 100) / 100.0);
     }
 
     public void toggleClaimDenyMessages(final Claim claim, final boolean value) {
@@ -823,11 +893,8 @@ public final class ServerClaimManager implements Witness {
                 final boolean isTrusted = claim.isUserTrusted(player.getUniqueId(), TrustTypes.MANAGER);
                 final boolean isAdmin = player.hasPermission(adminPermission);
 
-                if (!isAdmin && claim.isWilderness()) {
-                    this.serverNotificationManager.sendPopupNotification(player, notificationTitle, Text.of("Insufficient permissions to open Claim Manager in Wilderness"), 5);
-                } else {
-                    this.network.sendTo(player, new ClientboundClaimGuiResponsePacket(isOwner, isTrusted, isAdmin));
-                }
+                // In the wilderness the window offers the Claim Builder
+                this.network.sendTo(player, new ClientboundClaimGuiResponsePacket(isOwner, isTrusted, isAdmin));
             }
         }
     }

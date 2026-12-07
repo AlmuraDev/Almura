@@ -57,6 +57,7 @@ public final class ClientboundClaimDataPacketHandler implements MessageHandler<C
                 clientClaimManager.claimSalePrice = message.claimSalePrice;
                 clientClaimManager.claimFlags = message.claimFlags;
                 clientClaimManager.killMonsters = message.killMonsters;
+                clientClaimManager.abandonRefund = message.abandonRefund;
                 final GuiScreen currentScreen = Minecraft.getMinecraft().currentScreen;
 
                 if (currentScreen instanceof ClaimManageScreen) {

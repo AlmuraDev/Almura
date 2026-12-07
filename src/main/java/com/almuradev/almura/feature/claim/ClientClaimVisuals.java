@@ -37,6 +37,9 @@ public final class ClientClaimVisuals implements Witness {
 
     private List<ClientboundClaimVisualPacket.Box> boxes = Collections.emptyList();
     @Nullable private World world;
+    // A claim being shaped in the Claim Builder or the Resize tab, drawn in the colour the window gives it while the window is open
+    @Nullable private ClientboundClaimVisualPacket.Box preview;
+    private int previewColor;
 
     public boolean isShowing() {
         return !this.boxes.isEmpty();
@@ -47,6 +50,14 @@ public final class ClientClaimVisuals implements Witness {
         this.world = Minecraft.getMinecraft().world;
     }
 
+    /**
+     * Shows (or, with null, clears) the claim a window is shaping, in its colour (RGB).
+     */
+    public void preview(@Nullable final ClientboundClaimVisualPacket.Box box, final int color) {
+        this.preview = box;
+        this.previewColor = color;
+    }
+
     public void clear() {
         this.boxes = Collections.emptyList();
         this.world = null;
@@ -54,10 +65,13 @@ public final class ClientClaimVisuals implements Witness {
 
     @SubscribeEvent
     public void onRenderWorldLast(final RenderWorldLastEvent event) {
+        final World world = Minecraft.getMinecraft().world;
+        if (this.preview != null && world != null) {
+            this.renderPreview(event.getPartialTicks(), this.preview, world.getHeight());
+        }
         if (this.boxes.isEmpty()) {
             return;
         }
-        final World world = Minecraft.getMinecraft().world;
         // The outline belongs to the world it was sent in; drop it after a world change or disconnect.
         if (world == null || world != this.world) {
             this.clear();
@@ -87,6 +101,24 @@ public final class ClientClaimVisuals implements Witness {
         });
     }
 
+    private void renderPreview(final float partialTicks, final ClientboundClaimVisualPacket.Box box, final int height) {
+        final int color = this.previewColor;
+        OutlineRenderer.render(partialTicks, () -> {
+            final BufferBuilder buffer = OutlineRenderer.beginFill();
+            OutlineRenderer.fillBox(buffer, box.minX, minY(box), box.minZ, box.maxX + 1, maxY(box, height), box.maxZ + 1, box.cuboid, color,
+                OutlineRenderer.FILL_ALPHA);
+            OutlineRenderer.end();
+        }, alpha -> {
+            BufferBuilder buffer = OutlineRenderer.begin(1.5f);
+            OutlineRenderer.gridBox(buffer, box.minX, minY(box), box.minZ, box.maxX + 1, maxY(box, height), box.maxZ + 1, GRID, box.cuboid,
+                color, alpha);
+            OutlineRenderer.end();
+            buffer = OutlineRenderer.begin(3.0f);
+            OutlineRenderer.edgeBox(buffer, box.minX, minY(box), box.minZ, box.maxX + 1, maxY(box, height), box.maxZ + 1, color, alpha);
+            OutlineRenderer.end();
+        });
+    }
+
     // Basic claims cover the full height of the world; only cuboid claims have their own floor and ceiling.
     private static int minY(final ClientboundClaimVisualPacket.Box box) {
         return box.cuboid ? box.minY : 0;
@@ -96,7 +128,7 @@ public final class ClientClaimVisuals implements Witness {
         return box.cuboid ? box.maxY + 1 : worldHeight;
     }
 
-    private static int color(final byte type) {
+    public static int color(final byte type) {
         switch (type) {
             case ClientboundClaimVisualPacket.ADMIN:
                 return 0xFF3030;
