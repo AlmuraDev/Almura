@@ -35,12 +35,16 @@ import com.almuradev.almura.feature.menu.ingame.FeaturesMenu;
 import com.almuradev.almura.feature.menu.ingame.network.FeaturesMessages;
 import com.almuradev.almura.feature.nick.client.ClientNicks;
 import com.almuradev.almura.feature.claim.client.ClientClaims;
+import com.almuradev.almura.feature.claim.client.ClientPlayerClaims;
 import com.almuradev.almura.feature.claim.network.ClaimMessages;
+import com.almuradev.almura.feature.claim.network.PlayerClaimsMessages;
 import com.almuradev.almura.feature.nick.network.NickMessages;
 import com.almuradev.almura.feature.notification.NotificationText;
 import com.almuradev.almura.feature.notification.client.ClientNotifications;
 import com.almuradev.almura.feature.notification.network.ClientboundPopupNotification;
 import com.almuradev.almura.feature.notification.PopupNotification;
+import com.almuradev.almura.feature.servercontrol.client.ClientServerControl;
+import com.almuradev.almura.feature.servercontrol.network.ServerControlMessages;
 import com.almuradev.almura.feature.skills.client.ClientSkills;
 import com.almuradev.almura.feature.skills.network.ClientboundSkills;
 import com.almuradev.almura.feature.store.client.ClientStore;
@@ -94,6 +98,7 @@ public final class ClientPayloads {
         event.register(ClaimMessages.ClientboundBuilderResult.TYPE, (payload, context) -> ClientClaims.onBuilderResult(payload));
         event.register(ClaimMessages.ClientboundResize.TYPE, (payload, context) -> ClientClaims.onResize(payload));
         event.register(ClaimMessages.ClientboundTrust.TYPE, (payload, context) -> ClientClaims.onTrust(payload));
+        event.register(ClaimMessages.ClientboundAdmin.TYPE, (payload, context) -> ClientClaims.onAdmin(payload));
         event.register(NickMessages.ClientboundOpen.TYPE, (payload, context) -> ClientNicks.onOpen(payload));
         event.register(MembershipMessages.ClientboundOpen.TYPE, (payload, context) -> ClientMemberships.onOpen(payload));
         event.register(MembershipMessages.ClientboundApplied.TYPE, (payload, context) -> ClientMemberships.onApplied(payload));
@@ -113,5 +118,8 @@ public final class ClientPayloads {
         event.register(StoreMessages.ClientboundRegistry.TYPE, (payload, context) -> ClientStore.onRegistry(payload));
         event.register(StoreMessages.ClientboundOpen.TYPE, (payload, context) -> ClientStore.onOpen(payload));
         event.register(StoreMessages.ClientboundItems.TYPE, (payload, context) -> ClientStore.onItems(payload));
+        event.register(ServerControlMessages.ClientboundServerControl.TYPE, (payload, context) -> ClientServerControl.onServerControl(payload));
+        event.register(ServerControlMessages.ClientboundWorldControl.TYPE, (payload, context) -> ClientServerControl.onWorldControl(payload));
+        event.register(PlayerClaimsMessages.ClientboundPlayerClaims.TYPE, (payload, context) -> ClientPlayerClaims.onPlayerClaims(payload));
     }
 }

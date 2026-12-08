@@ -9,10 +9,12 @@ package com.almuradev.almura.feature.claim.server;
 
 import com.almuradev.almura.core.permission.RuntimePermissions;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundAction;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundAdmin;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundSave;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundResize;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundStake;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundTrust;
+import com.almuradev.almura.feature.claim.network.PlayerClaimsMessages.ServerboundPlayerClaims;
 import com.almuradev.almura.feature.notification.server.ServerNotifications;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -131,6 +133,12 @@ public final class ServerClaims {
         }
     }
 
+    public static void admin(final ServerPlayer player, final ServerboundAdmin message) {
+        if (Claims.available()) {
+            GriefDefenderClaimAdmin.handle(player, message);
+        }
+    }
+
     public static void stake(final ServerPlayer player, final ServerboundStake message) {
         if (!Claims.available()) {
             return;
@@ -140,5 +148,16 @@ public final class ServerClaims {
             return;
         }
         GriefDefenderClaimBuilder.stake(player, message);
+    }
+
+    /**
+     * The Player Claims and Admin Claims windows.
+     */
+    public static void playerClaims(final ServerPlayer player, final ServerboundPlayerClaims message) {
+        if (!Claims.available()) {
+            ServerNotifications.sendPopup(player, "Player Claims", "Claims need GriefDefender, which this server doesn't have.", 4);
+            return;
+        }
+        GriefDefenderPlayerClaims.handle(player, message);
     }
 }

@@ -15,6 +15,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * The Claim Manager's messages, as 3.5's claim packets: the claim each player stands in (for the HUD and the window), opening the window,
@@ -30,11 +31,12 @@ public final class ClaimMessages {
 
     /**
      * The claim the player stands in, as 3.5's {@code ClientboundClaimDataPacket}. {@code kind} is one of the constants here; its name is
-     * empty when the claim has none. Money values are as GriefDefender keeps them.
+     * empty when the claim has none. Money values are as GriefDefender keeps them; {@code size} is in claim blocks. {@code abandonRefund} is
+     * what abandoning the claim pays its owner back, or {@link #NO_ECONOMY} when claims cost claim blocks rather than money.
      */
     public record ClientboundData(int kind, String name, String owner, String greeting, String farewell, String created, String claimType,
         int size, boolean forSale, double salePrice, boolean denyMessages, double taxRate, double taxes, double blockCost, double taxBalance,
-        int flags, boolean killMonsters) implements CustomPacketPayload {
+        int flags, boolean killMonsters, double abandonRefund) implements CustomPacketPayload {
 
         // No claim (a world GriefDefender leaves alone)
         public static final int NONE = 0;
@@ -44,8 +46,9 @@ public final class ClaimMessages {
         public static final int BASIC = 4;
         public static final int SUBDIVISION = 5;
         public static final int OTHER = 6;
+        public static final double NO_ECONOMY = -1;
 
-        public static final ClientboundData EMPTY = new ClientboundData(NONE, "", "", "", "", "", "", 0, false, 0, true, 0, 0, 0, 0, 0, false);
+        public static final ClientboundData EMPTY = new ClientboundData(NONE, "", "", "", "", "", "", 0, false, 0, true, 0, 0, 0, 0, 0, false, 0);
 
         public static final Type<ClientboundData> TYPE = AlmuraNetwork.type("claim_data");
         public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundData> CODEC = StreamCodec.of((buf, data) -> {
@@ -66,9 +69,10 @@ public final class ClaimMessages {
             buf.writeDouble(data.taxBalance);
             buf.writeVarInt(data.flags);
             buf.writeBoolean(data.killMonsters);
+            buf.writeDouble(data.abandonRefund);
         }, buf -> new ClientboundData(buf.readVarInt(), buf.readUtf(), buf.readUtf(), buf.readUtf(), buf.readUtf(), buf.readUtf(),
             buf.readUtf(), buf.readVarInt(), buf.readBoolean(), buf.readDouble(), buf.readBoolean(), buf.readDouble(), buf.readDouble(),
-            buf.readDouble(), buf.readDouble(), buf.readVarInt(), buf.readBoolean()));
+            buf.readDouble(), buf.readDouble(), buf.readVarInt(), buf.readBoolean(), buf.readDouble()));
 
         public boolean wilderness() {
             return this.kind == WILDERNESS;
@@ -176,6 +180,8 @@ public final class ClaimMessages {
         // Asks for what the Resize and Trust tabs show
         public static final int RESIZE_INFO = 7;
         public static final int TRUST_INFO = 8;
+        // Administrators: changes the claim's type to {@code option} (basic, town or admin)
+        public static final int CHANGE_TYPE = 9;
 
         public static final Type<ServerboundAction> TYPE = AlmuraNetwork.type("claim_action");
         public static final StreamCodec<RegistryFriendlyByteBuf, ServerboundAction> CODEC = StreamCodec.composite(
@@ -377,6 +383,71 @@ public final class ClaimMessages {
 
         @Override
         public Type<ServerboundTrust> type() {
+            return TYPE;
+        }
+    }
+
+    // ---- Admin Control
+
+    /**
+     * One GriefDefender option as a group has it for a claim type: its {@link com.almuradev.almura.feature.claim.ClaimAdminOption} id, the
+     * group's own value (empty when it has none), the value in effect for the group (empty when there is none) and where that comes from,
+     * whether it can only be set for all claim types (an option about the player rather than a claim), for all claim types the values set
+     * for single claim types ("Town 5, Basic 2"; empty for none), and a value the group keeps as {@code gd_claim_default=global}, which
+     * GriefDefender ignores on any group but the default one (empty for none).
+     */
+    public record AdminValue(String id, String value, String effective, String source, boolean allTypesOnly, String byType, String ignored) {
+
+        public static final StreamCodec<FriendlyByteBuf, AdminValue> CODEC = StreamCodec.of((buf, value) -> {
+            buf.writeUtf(value.id, 64);
+            buf.writeUtf(value.value, 64);
+            buf.writeUtf(value.effective, 64);
+            buf.writeUtf(value.source, 64);
+            buf.writeBoolean(value.allTypesOnly);
+            buf.writeUtf(value.byType, MAX_TEXT);
+            buf.writeUtf(value.ignored, 64);
+        }, buf -> new AdminValue(buf.readUtf(64), buf.readUtf(64), buf.readUtf(64), buf.readUtf(64), buf.readBoolean(), buf.readUtf(MAX_TEXT),
+            buf.readUtf(64)));
+    }
+
+    /**
+     * Opens (or refreshes) Admin Control: the LuckPerms groups, the group and claim type shown, their options, and what to tell the
+     * administrator (empty for nothing; {@code error} for a failure).
+     */
+    public record ClientboundAdmin(List<String> groups, String group, String scope, List<AdminValue> values, String message, boolean error)
+        implements CustomPacketPayload {
+
+        public static final Type<ClientboundAdmin> TYPE = AlmuraNetwork.type("claim_admin");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundAdmin> CODEC = StreamCodec.of((buf, data) -> {
+            ByteBufCodecs.stringUtf8(64).apply(ByteBufCodecs.list()).encode(buf, data.groups);
+            buf.writeUtf(data.group, 64);
+            buf.writeUtf(data.scope, 64);
+            AdminValue.CODEC.apply(ByteBufCodecs.list()).encode(buf, data.values);
+            buf.writeUtf(data.message, MAX_TEXT);
+            buf.writeBoolean(data.error);
+        }, buf -> new ClientboundAdmin(ByteBufCodecs.stringUtf8(64).apply(ByteBufCodecs.list()).decode(buf), buf.readUtf(64), buf.readUtf(64),
+            AdminValue.CODEC.apply(ByteBufCodecs.list()).decode(buf), buf.readUtf(MAX_TEXT), buf.readBoolean()));
+
+        @Override
+        public Type<ClientboundAdmin> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Asks for a group's options for a claim type, after setting {@code changes} (option id to value; an empty value takes the group's own
+     * value away, back to what it inherits). No changes only asks.
+     */
+    public record ServerboundAdmin(String group, String scope, Map<String, String> changes) implements CustomPacketPayload {
+
+        public static final Type<ServerboundAdmin> TYPE = AlmuraNetwork.type("claim_admin_change");
+        public static final StreamCodec<RegistryFriendlyByteBuf, ServerboundAdmin> CODEC = StreamCodec.composite(
+            ByteBufCodecs.stringUtf8(64), ServerboundAdmin::group, ByteBufCodecs.stringUtf8(64), ServerboundAdmin::scope,
+            ByteBufCodecs.map(java.util.HashMap::new, ByteBufCodecs.stringUtf8(64), ByteBufCodecs.stringUtf8(64), 64),
+            ServerboundAdmin::changes, ServerboundAdmin::new);
+
+        @Override
+        public Type<ServerboundAdmin> type() {
             return TYPE;
         }
     }

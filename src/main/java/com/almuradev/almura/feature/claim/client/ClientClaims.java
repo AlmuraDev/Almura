@@ -8,6 +8,7 @@
 package com.almuradev.almura.feature.claim.client;
 
 import com.almuradev.almura.feature.claim.network.ClaimMessages.Box;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundAdmin;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundBuilder;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundBuilderResult;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundResize;
@@ -16,6 +17,7 @@ import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundData;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundOpen;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundVisuals;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundAction;
+import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundAdmin;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundOpen;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundSave;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ServerboundResize;
@@ -33,6 +35,7 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Claims on the client, as 3.5's {@code ClientClaimManager} and {@code ClientClaimVisuals}: the claim the player stands in (for the HUD and
@@ -49,6 +52,7 @@ public final class ClientClaims {
     private static @Nullable ClientLevel outlineLevel;
     private static @Nullable ClaimScreen screen;
     private static @Nullable ClaimBuilderScreen builder;
+    private static @Nullable AdminControlScreen admin;
     // The Claim Builder's planned claim, drawn in the colour the window gives it while the window is open
     private static @Nullable Box preview;
     private static int previewColor;
@@ -78,6 +82,12 @@ public final class ClientClaims {
         if (builder == closed) {
             builder = null;
             preview = null;
+        }
+    }
+
+    static void closed(final AdminControlScreen closed) {
+        if (admin == closed) {
+            admin = null;
         }
     }
 
@@ -131,6 +141,17 @@ public final class ClientClaims {
         }
     }
 
+    public static void onAdmin(final ClientboundAdmin message) {
+        // Sent again after a change, or for another group or claim type: the open window shows it
+        if (admin != null && InGameScreens.isShowing(admin)) {
+            admin.update(message);
+            return;
+        }
+        final AdminControlScreen opened = new AdminControlScreen(message);
+        admin = opened;
+        InGameScreens.open(opened, Minecraft.getInstance().gui.screen());
+    }
+
     public static void onVisuals(final ClientboundVisuals message) {
         boxes = List.copyOf(message.boxes());
         outlineLevel = Minecraft.getInstance().level;
@@ -154,6 +175,21 @@ public final class ClientClaims {
 
     static void send(final ServerboundAction action) {
         ClientPacketDistributor.sendToServer(action);
+    }
+
+    /**
+     * Opens Admin Control (the Features menu's Claim Admin Control) on the "default" group for all claim types. The server only answers
+     * GriefDefender administrators.
+     */
+    public static void requestAdmin() {
+        admin("default", com.almuradev.almura.feature.claim.ClaimAdminOption.ALL, Map.of());
+    }
+
+    /**
+     * Asks for a group's Admin Control options for a claim type (opening the window), after setting {@code changes}.
+     */
+    static void admin(final String group, final String scope, final Map<String, String> changes) {
+        ClientPacketDistributor.sendToServer(new ServerboundAdmin(group, scope, changes));
     }
 
     static void stake(final ServerboundStake stake) {

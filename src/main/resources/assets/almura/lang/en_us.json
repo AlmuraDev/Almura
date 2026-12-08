@@ -215,6 +215,7 @@
   "block.almura.machine.kitchen_grinder": "Kitchen Grinder",
   "block.almura.machine.washplant": "Wash Plant",
   "gui.almura.machine.energy": "Energy: %s / %s (%s a tick while working)",
+  "gui.almura.machine.energy_per_wash": "Energy: %s / %s (%s per wash)",
   "gui.almura.machine.water": "Water: %s / %s mB (%s mB per wash)",
   "gui.almura.machine.chance": "%s%% chance per wash",
   "almura.subtitle.machine.washplant": "Wash plant churns",

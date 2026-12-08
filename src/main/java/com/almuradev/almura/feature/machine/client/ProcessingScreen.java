@@ -34,12 +34,15 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
 
     private static final Identifier BACKGROUND = Identifier.fromNamespaceAndPath(Almura.ID, "textures/gui/machine/seed_processor.png");
     private static final Identifier WATER_BACKGROUND = Identifier.fromNamespaceAndPath(Almura.ID, "textures/gui/machine/washplant.png");
-    // Water gauge: the inside of the gauge frame, filled from the bottom with the sprite at (196, 0), its tick marks on the background's
-    private static final int WATER_FRAME_X = 82, WATER_FRAME_Y = 20, WATER_FRAME_WIDTH = 17, WATER_FRAME_HEIGHT = 52;
+    // Water gauge: the gauge frame, and its well (x 86 to 97, y 24 to 70) filled from the bottom with the sprite at (196, 0), its tick
+    // marks on the background's
+    private static final int WATER_FRAME_X = 82, WATER_FRAME_Y = 20, WATER_FRAME_WIDTH = 20, WATER_FRAME_HEIGHT = 55;
     private static final int WATER_X = 86, WATER_BOTTOM = 71, WATER_WIDTH = 12, WATER_HEIGHT = 47, WATER_U = 196, WATER_V = 0;
     private static final DecimalFormat CHANCE = new DecimalFormat("0.##");
-    // Power meter: frame on the background, fill sprite at (208, 0)
+    // Power meter: frame on the background, fill sprite at (208, 0). The wash plant's frame and well sit a pixel further left than the
+    // other machines'
     private static final int ENERGY_FRAME_X = 18, ENERGY_FRAME_Y = 40, ENERGY_FRAME_WIDTH = 32, ENERGY_FRAME_HEIGHT = 17;
+    private static final int WATER_ENERGY_FRAME_X = 17, WATER_ENERGY_FRAME_WIDTH = 33, WATER_ENERGY_X = 21;
     private static final int ENERGY_X = 22, ENERGY_Y = 44, ENERGY_WIDTH = 24, ENERGY_HEIGHT = 9, ENERGY_U = 208, ENERGY_V = 0;
     // Progress icon: fills left to right with the sprite at (176, 0)
     private static final int PROGRESS_X = 124, PROGRESS_Y = 38, PROGRESS_WIDTH = 20, PROGRESS_HEIGHT = 19, PROGRESS_U = 176, PROGRESS_V = 0;
@@ -110,7 +113,8 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
         final int energy = this.menu.type().usesEnergy()
             ? scaled(this.menu.value(ProcessingBlockEntity.DATA_ENERGY), this.menu.type().energyCapacity(), ENERGY_WIDTH) : ENERGY_WIDTH;
         if (energy > 0) {
-            graphics.blit(RenderPipelines.GUI_TEXTURED, background, left + ENERGY_X, top + ENERGY_Y, ENERGY_U, ENERGY_V, energy, ENERGY_HEIGHT,
+            final int energyX = this.menu.type().usesWater() ? WATER_ENERGY_X : ENERGY_X;
+            graphics.blit(RenderPipelines.GUI_TEXTURED, background, left + energyX, top + ENERGY_Y, ENERGY_U, ENERGY_V, energy, ENERGY_HEIGHT,
                 256, 256);
         }
         // The water gauge fills from the bottom
@@ -139,11 +143,21 @@ public final class ProcessingScreen extends AbstractContainerScreen<ProcessingMe
     @Override
     public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float partialTick) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-        if (this.isHovering(ENERGY_FRAME_X, ENERGY_FRAME_Y, ENERGY_FRAME_WIDTH, ENERGY_FRAME_HEIGHT, mouseX, mouseY)) {
-            graphics.setTooltipForNextFrame(this.font, this.menu.type().usesEnergy()
-                ? Component.translatable("gui.almura.machine.energy", this.menu.value(ProcessingBlockEntity.DATA_ENERGY),
-                    this.menu.type().energyCapacity(), this.menu.type().energyPerTick())
-                : Component.translatable("gui.almura.machine.no_power_required"), mouseX, mouseY);
+        final boolean water = this.menu.type().usesWater();
+        if (this.isHovering(water ? WATER_ENERGY_FRAME_X : ENERGY_FRAME_X, ENERGY_FRAME_Y,
+            water ? WATER_ENERGY_FRAME_WIDTH : ENERGY_FRAME_WIDTH, ENERGY_FRAME_HEIGHT, mouseX, mouseY)) {
+            final Component text;
+            if (!this.menu.type().usesEnergy()) {
+                text = Component.translatable("gui.almura.machine.no_power_required");
+            } else if (water) {
+                // The wash plant says what a wash uses, as its water gauge does
+                text = Component.translatable("gui.almura.machine.energy_per_wash", this.menu.value(ProcessingBlockEntity.DATA_ENERGY),
+                    this.menu.type().energyCapacity(), this.menu.type().energyPerTick() * this.menu.type().processTicks());
+            } else {
+                text = Component.translatable("gui.almura.machine.energy", this.menu.value(ProcessingBlockEntity.DATA_ENERGY),
+                    this.menu.type().energyCapacity(), this.menu.type().energyPerTick());
+            }
+            graphics.setTooltipForNextFrame(this.font, text, mouseX, mouseY);
         } else if (this.menu.type().usesWater()
             && this.isHovering(WATER_FRAME_X, WATER_FRAME_Y, WATER_FRAME_WIDTH, WATER_FRAME_HEIGHT, mouseX, mouseY)) {
             graphics.setTooltipForNextFrame(this.font, Component.translatable("gui.almura.machine.water",

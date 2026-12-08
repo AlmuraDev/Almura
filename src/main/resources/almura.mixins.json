@@ -3,8 +3,10 @@
   "package": "com.almuradev.almura.mixin",
   "mixins": [
     "BiomeAccessor",
+    "ChunkGeneratorInvoker",
     "FarmlandBlockMixin",
     "FishingHookInvoker",
+    "QueryThreadGs4Mixin",
     "ServerGamePacketListenerImplMixin",
     "ServerLevelMixin",
     "ShapedRecipeAccessor",

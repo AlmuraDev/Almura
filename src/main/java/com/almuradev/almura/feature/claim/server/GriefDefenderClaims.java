@@ -9,6 +9,8 @@ package com.almuradev.almura.feature.claim.server;
 
 import com.almuradev.almura.Almura;
 import com.almuradev.almura.core.permission.RuntimePermissions;
+import com.almuradev.almura.feature.economy.EconomyAccounts;
+import com.almuradev.almura.feature.economy.server.SpongeEconomy;
 import com.almuradev.almura.feature.claim.ClaimFlag;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.Box;
 import com.almuradev.almura.feature.claim.network.ClaimMessages.ClientboundData;
@@ -24,6 +26,9 @@ import com.griefdefender.api.claim.Claim;
 import com.griefdefender.api.claim.TrustTypes;
 import com.griefdefender.api.data.ClaimData;
 import com.griefdefender.api.data.EconomyData;
+import com.griefdefender.api.claim.ClaimResult;
+import com.griefdefender.api.claim.ClaimType;
+import com.griefdefender.api.claim.ClaimTypes;
 import com.griefdefender.api.data.PlayerData;
 import com.griefdefender.api.event.ChangeClaimEvent;
 import com.griefdefender.api.event.ClaimEvent;
@@ -57,6 +62,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.math.BigDecimal;
+import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -87,6 +94,7 @@ final class GriefDefenderClaims {
     private static final Map<UUID, Object> shown = new HashMap<>();
     private static final Object NO_CLAIM = new Object();
     // Something changed claims (a GriefDefender event, its defaults): everyone is sent their claim again
+    private static final DecimalFormat MONEY = new DecimalFormat("###,###,##0.00");
     private static volatile boolean dirty;
     // The claim (top level) each player has Toggle Visuals on for, and claims whose outlines are to be sent again
     private static final Map<UUID, UUID> visualClaims = new HashMap<>();
@@ -248,14 +256,15 @@ final class GriefDefenderClaims {
             final EconomyData economy = claim.getEconomyData();
             final PlayerData owner = wilderness || claim.getOwnerUniqueId() == null ? null
                 : GriefDefender.getCore().getPlayerData(claim.getWorldUniqueId(), claim.getOwnerUniqueId());
-            final double taxRate = owner == null ? 0 : owner.getTaxRate(claim.getType());
+            // GriefDefender's daily tax skips admin claims (only the claims inside them are taxed) and subdivisions (their claim is)
+            final double taxRate = owner == null || !isTaxed(claim) ? 0 : owner.getTaxRate(claim.getType());
             return new ClientboundData(kind, name,
                 ownerName(claim),
                 data == null ? "" : text(data.getGreeting()),
                 data == null ? "" : text(data.getFarewell()),
                 data == null || data.getDateCreated() == null ? "" : CREATED.format(data.getDateCreated()),
                 claim.getType() == null ? "" : claim.getType().getName(),
-                wilderness ? 0 : claim.getArea(),
+                wilderness ? 0 : claim.getClaimBlocks(),
                 economy != null && economy.isForSale(),
                 economy == null ? 0 : economy.getSalePrice(),
                 data == null || data.allowDenyMessages(),
@@ -264,7 +273,8 @@ final class GriefDefenderClaims {
                 owner == null ? 0 : owner.getEconomyClaimBlockCost(),
                 economy == null ? 0 : economy.getTaxBalance(),
                 wilderness ? 0 : flags(claim),
-                !wilderness && killMonsters(claim));
+                !wilderness && killMonsters(claim),
+                GriefDefender.getCore().isEconomyModeEnabled() ? abandonRefund(claim) : ClientboundData.NO_ECONOMY);
         } catch (final RuntimeException e) {
             Almura.LOGGER.warn("Unable to read GriefDefender claim {}", claim.getUniqueId(), e);
             return ClientboundData.EMPTY;
@@ -370,6 +380,10 @@ final class GriefDefenderClaims {
             GriefDefenderClaimEditor.sendTrust(player);
             return;
         }
+        if (message.action() == ServerboundAction.CHANGE_TYPE) {
+            changeType(player, message.option());
+            return;
+        }
         final Claim claim = changeable(player);
         if (claim == null) {
             return;
@@ -390,10 +404,15 @@ final class GriefDefenderClaims {
             case ServerboundAction.ABANDON -> {
                 final UUID world = claim.getWorldUniqueId();
                 final UUID id = claim.getUniqueId();
+                // GriefDefender's API leaves out what its own abandon command pays back, so it's paid here
+                final double refund = GriefDefender.getCore().isEconomyModeEnabled() ? abandonRefund(claim) : 0;
+                final UUID owner = claim.getOwnerUniqueId();
                 claim.getClaimManager().deleteClaim(claim);
                 if (GriefDefender.getCore().getClaimManager(world).getClaimByUUID(id) == null) {
                     setKillMonsters(world, id, false);
-                    ServerNotifications.sendPopup(player, ServerClaims.TITLE, "Claim Abandoned!", 5);
+                    final boolean paid = refund > 0 && owner != null && payBack(owner, refund);
+                    ServerNotifications.sendPopup(player, ServerClaims.TITLE, paid ? "Claim Abandoned! $" + MONEY.format(refund) + " returned."
+                        : "Claim Abandoned!", 5);
                 } else {
                     ServerNotifications.sendPopup(player, ServerClaims.TITLE, "The claim could not be abandoned.", 5);
                 }
@@ -409,6 +428,111 @@ final class GriefDefenderClaims {
             }
         }
         dirty = true;
+    }
+
+    /**
+     * Whether GriefDefender taxes the claim itself: its daily tax skips admin claims (only the claims inside them are taxed), subdivisions
+     * (their claim is) and the wilderness.
+     */
+    static boolean isTaxed(final Claim claim) {
+        return !claim.isAdminClaim() && !claim.isSubdivision() && !claim.isWilderness();
+    }
+
+    /**
+     * What GriefDefender's abandon command pays back for a claim in economy mode: the owner's {@code abandon-return-ratio} of what its
+     * blocks cost them. Admin claims, subdivisions and claims that don't take claim blocks return nothing.
+     */
+    static double abandonRefund(final Claim claim) {
+        if (claim.isWilderness() || claim.isAdminClaim() || claim.isSubdivision() || claim.getOwnerUniqueId() == null
+            || !requiresClaimBlocks(claim)) {
+            return 0;
+        }
+        final PlayerData owner = GriefDefender.getCore().getPlayerData(claim.getWorldUniqueId(), claim.getOwnerUniqueId());
+        if (owner == null) {
+            return 0;
+        }
+        final double refund = owner.getAbandonedReturnRatio(claim.getType()) * claim.getClaimBlocks() * owner.getEconomyClaimBlockCost();
+        return Math.max(0, Math.round(refund * 100) / 100.0);
+    }
+
+    // GriefDefender's API has no getter for it; a claim is taken to need claim blocks when it can't be read
+    private static boolean requiresClaimBlocks(final Claim claim) {
+        try {
+            final Object data = claim.getData();
+            return !(data.getClass().getMethod("requiresClaimBlocks").invoke(data) instanceof final Boolean requires) || requires;
+        } catch (final ReflectiveOperationException | RuntimeException e) {
+            return true;
+        }
+    }
+
+    private static boolean payBack(final UUID owner, final double amount) {
+        final EconomyAccounts accounts = SpongeEconomy.accounts();
+        if (accounts != null && accounts.deposit(EconomyAccounts.Account.player(owner), BigDecimal.valueOf(amount))) {
+            return true;
+        }
+        Almura.LOGGER.error("Couldn't pay {} back {} for their abandoned claim", owner, amount);
+        return false;
+    }
+
+    /**
+     * Changes the type of the claim the administrator stands in (not a subdivision's). An admin claim has no player owner, so the
+     * administrator who changes one to another type becomes its owner.
+     */
+    private static void changeType(final ServerPlayer player, final String typeName) {
+        if (!RuntimePermissions.has(player, ADMIN_PERMISSION)) {
+            ServerNotifications.sendPopup(player, ServerClaims.TITLE, "Only GriefDefender administrators can change a claim's type.", 5);
+            return;
+        }
+        final Claim here = claimOf(player);
+        if (here == null || here.isWilderness()) {
+            ServerNotifications.sendPopup(player, ServerClaims.TITLE, "There is no claim here.", 5);
+            return;
+        }
+        if (here.isSubdivision()) {
+            ServerNotifications.sendPopup(player, ServerClaims.TITLE, "A subdivision's type can't be changed.", 5);
+            return;
+        }
+        final ClaimType type = switch (typeName.toLowerCase(java.util.Locale.ROOT)) {
+            case "basic" -> ClaimTypes.BASIC;
+            case "town" -> ClaimTypes.TOWN;
+            case "admin" -> ClaimTypes.ADMIN;
+            default -> null;
+        };
+        if (type == null) {
+            ServerNotifications.sendPopup(player, ServerClaims.TITLE, "Unknown claim type.", 5);
+            return;
+        }
+        if (type.equals(here.getType())) {
+            return;
+        }
+        final UUID owner = type == ClaimTypes.ADMIN ? null : here.isAdminClaim() ? player.getUUID() : here.getOwnerUniqueId();
+        final ClaimResult result = changeType(here, type, owner, player);
+        if (!result.successful()) {
+            ServerNotifications.sendPopup(player, ServerClaims.TITLE, "Couldn't change the claim's type: "
+                + result.getResultType().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' '), 5);
+            return;
+        }
+        Almura.LOGGER.info("{} changed claim {} to type {}", player.getScoreboardName(), here.getUniqueId(), type.getName());
+        ServerNotifications.sendPopup(player, ServerClaims.TITLE, "Claim changed to " + (type == ClaimTypes.ADMIN ? "an admin claim"
+            : type == ClaimTypes.TOWN ? "a town claim" : "a basic claim") + ".", 5);
+        dirty = true;
+    }
+
+    /**
+     * Changes the type as GriefDefender's own claim menu does, with the player as the source: the API's changeType has none, and
+     * GriefDefender then refuses admin claims as if the player weren't an administrator. The API's is used if that method isn't found.
+     */
+    private static ClaimResult changeType(final Claim claim, final ClaimType type, final @Nullable UUID owner, final ServerPlayer player) {
+        try {
+            final Object result = claim.getClass().getMethod("changeType", Object.class, ClaimType.class, UUID.class)
+                .invoke(claim, player, type, owner);
+            if (result instanceof final ClaimResult claimResult) {
+                return claimResult;
+            }
+        } catch (final ReflectiveOperationException | RuntimeException e) {
+            Almura.LOGGER.warn("GriefDefender's claim menu method for changing a claim type wasn't usable; admin claims may be refused", e);
+        }
+        return claim.changeType(type, owner);
     }
 
     // ---- Outlines

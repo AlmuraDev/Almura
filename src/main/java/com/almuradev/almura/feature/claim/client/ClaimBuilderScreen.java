@@ -27,7 +27,7 @@ import org.inspirenxe.strata.api.control.attribute.value.Ranged;
 import org.inspirenxe.strata.api.control.button.Button;
 import org.inspirenxe.strata.api.control.button.CheckBox;
 import org.inspirenxe.strata.api.control.button.CheckState;
-import org.inspirenxe.strata.api.control.button.CycleButton;
+import org.inspirenxe.strata.api.control.collection.ComboBox;
 import org.inspirenxe.strata.api.control.display.Label;
 import org.inspirenxe.strata.api.control.field.Slider;
 import org.inspirenxe.strata.api.control.field.TextBox;
@@ -136,7 +136,7 @@ final class ClaimBuilderScreen implements Screen {
         final AnchorPanel left = factory.anchorPanel();
         float y = 0f;
 
-        final CycleButton<Mode> modeButton = factory.cycleButton("Mode", (Mode mode) -> mode.label);
+        final ComboBox<Mode> modeButton = factory.comboBox((Mode mode) -> mode.label);
         modeButton.setItems(List.of(Mode.values()));
         modeButton.select(0);
         modeButton.setTooltip(Text.of("Around you, ahead of you, or your WorldEdit selection (//wand)"));
@@ -144,11 +144,12 @@ final class ClaimBuilderScreen implements Screen {
             this.mode = modeButton.selected().orElse(Mode.AROUND);
             this.changed();
         });
-        left.add(modeButton.setSize(LEFT_WIDTH, BUTTON_HEIGHT).setAnchor(Anchor.TOP_LEFT).setMargin(0f, y, 0f, 0f));
+        left.add(label(factory, "Mode:").setAnchor(Anchor.TOP_LEFT).setMargin(2f, y + 3f, 0f, 0f));
+        left.add(modeButton.setSize(LEFT_WIDTH - 36f, BUTTON_HEIGHT).setAnchor(Anchor.TOP_LEFT).setMargin(36f, y, 0f, 0f));
         y += ROW;
 
         if (this.data.types().size() > 1) {
-            final CycleButton<TypeLimits> typeButton = factory.cycleButton("Type", (TypeLimits limits) -> typeName(limits.kind()));
+            final ComboBox<TypeLimits> typeButton = factory.comboBox((TypeLimits limits) -> typeName(limits.kind()));
             typeButton.setItems(this.data.types());
             typeButton.select(0);
             typeButton.setTooltip(Text.of("Basic claims are your own; towns hold other players' claims; admin claims cost nothing"));
@@ -156,7 +157,8 @@ final class ClaimBuilderScreen implements Screen {
                 this.type = typeButton.selected().orElse(this.data.types().getFirst());
                 this.changed();
             });
-            left.add(typeButton.setSize(LEFT_WIDTH, BUTTON_HEIGHT).setAnchor(Anchor.TOP_LEFT).setMargin(0f, y, 0f, 0f));
+            left.add(label(factory, "Type:").setAnchor(Anchor.TOP_LEFT).setMargin(2f, y + 3f, 0f, 0f));
+            left.add(typeButton.setSize(LEFT_WIDTH - 36f, BUTTON_HEIGHT).setAnchor(Anchor.TOP_LEFT).setMargin(36f, y, 0f, 0f));
             y += ROW;
         }
 

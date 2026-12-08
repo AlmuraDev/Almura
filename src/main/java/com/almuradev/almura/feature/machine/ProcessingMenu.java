@@ -52,13 +52,15 @@ public final class ProcessingMenu extends AbstractContainerMenu {
         this.machineSlots = type.usesWater() ? 4 : 2;
         this.previewSlot = this.machineSlots;
         this.playerStart = this.machineSlots + 1;
-        this.addSlot(new Slot(machine, ProcessingBlockEntity.INPUT_SLOT, 127, 17) {
+        // Where the background's input and output slot frames are: the wash plant's sit 3 pixels further left than the other machines'
+        final int slotX = type.usesWater() ? 124 : 127;
+        this.addSlot(new Slot(machine, ProcessingBlockEntity.INPUT_SLOT, slotX, 17) {
             @Override
             public boolean mayPlace(final ItemStack stack) {
                 return machine.canPlaceItem(this.getContainerSlot(), stack);
             }
         });
-        this.addSlot(new Slot(machine, ProcessingBlockEntity.OUTPUT_SLOT, 127, 62) {
+        this.addSlot(new Slot(machine, ProcessingBlockEntity.OUTPUT_SLOT, slotX, 62) {
             @Override
             public boolean mayPlace(final ItemStack stack) {
                 // Output only

@@ -22,6 +22,7 @@ import org.inspirenxe.strata.api.control.attribute.item.Selection;
 import org.inspirenxe.strata.api.control.button.Button;
 import org.inspirenxe.strata.api.control.button.CheckBox;
 import org.inspirenxe.strata.api.control.button.CheckState;
+import org.inspirenxe.strata.api.control.collection.ComboBox;
 import org.inspirenxe.strata.api.control.display.Label;
 import org.inspirenxe.strata.api.control.field.TextBox;
 import org.inspirenxe.strata.api.control.pane.TabBar;
@@ -30,6 +31,8 @@ import org.inspirenxe.strata.api.control.window.Window;
 import org.inspirenxe.strata.api.layout.Anchor;
 import org.inspirenxe.strata.api.layout.AnchorPanel;
 import org.inspirenxe.strata.api.layout.HorizontalAlignment;
+import org.inspirenxe.strata.api.layout.Orientation;
+import org.inspirenxe.strata.api.layout.StackPanel;
 import org.inspirenxe.strata.api.layout.VerticalAlignment;
 import org.inspirenxe.strata.api.screen.Screen;
 import org.inspirenxe.strata.api.text.Text;
@@ -41,6 +44,7 @@ import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -60,7 +64,7 @@ final class ClaimScreen implements Screen {
     private static final float FLAGS_WIDTH = 170f, FUNCTIONS_WIDTH = 110f, SIDE_HEIGHT = 6 * ROW + 6f + ECON_HEIGHT, FUNCTION_BUTTON_WIDTH = 100f;
     // The space between the panels and around the bottom row
     private static final float GAP = 6f, BOTTOM = 2f;
-    private static final int WHITE = 0xFFFFFFFF, GREEN = 0xFF55FF55;
+    private static final int WHITE = 0xFFFFFFFF, GREEN = 0xFF55FF55, GREY = 0xFFAAAAAA;
     private static final Paint BOX = Paint.solid(0x23FFFFFF);
     private static final Border BOX_BORDER = Border.of(0xB9FFFFFF, 1f);
     private static final DecimalFormat MONEY = new DecimalFormat("###,###,##0.00");
@@ -83,10 +87,15 @@ final class ClaimScreen implements Screen {
 
     private @Nullable Window window;
     private @Nullable AnchorPanel claimPanel;
-    private @Nullable Label wilderness, forSaleLabel;
+    private @Nullable Label wilderness, forSaleLabel, untaxed;
+    // The tax rows' labels, hidden with their fields for claims that aren't taxed
+    private final java.util.List<Label> taxLabels = new java.util.ArrayList<>();
     private @Nullable TextBox name, ownerName, greeting, farewell, created, type, size, value, taxRate, taxes, taxBalance, salePrice;
     private @Nullable CheckBox denyMessages, killMonsters;
     private @Nullable Button visuals, hideVisuals, stake, forSale, save;
+    // Administrators only: the claim's type, which they can change
+    private @Nullable ComboBox<String> typeCycle;
+    private static final List<String> TYPES = List.of("basic", "town", "admin");
 
     ClaimScreen(final boolean owner, final boolean trusted, final boolean admin) {
         this.owner = owner;
@@ -143,9 +152,17 @@ final class ClaimScreen implements Screen {
         for (int i = 0; i < economyLabels.length; i++) {
             // The sale price a little apart, as 3.5's
             final float y = 19f + i * ROW + (i == economyLabels.length - 1 ? 5f : 0f);
-            economy.add(label(factory, economyLabels[i]).setAnchor(Anchor.TOP_LEFT).setMargin(8f, y + 2f, 0f, 0f));
+            final Label economyLabel = label(factory, economyLabels[i]);
+            economy.add(economyLabel.setAnchor(Anchor.TOP_LEFT).setMargin(8f, y + 2f, 0f, 0f));
             economy.add(economyFields[i].setAnchor(Anchor.TOP_LEFT).setMargin(118f, y, 0f, 0f));
+            if (economyFields[i] == this.taxRate || economyFields[i] == this.taxes || economyFields[i] == this.taxBalance) {
+                this.taxLabels.add(economyLabel);
+            }
         }
+        // In place of the tax rows for admin claims and subdivisions: GriefDefender doesn't tax them
+        this.untaxed = factory.label(Text.of("").color(GREY));
+        this.untaxed.setVisible(false);
+        economy.add(this.untaxed.setAnchor(Anchor.TOP_LEFT).setMargin(8f, 19f + 2 * ROW + 2f, 0f, 0f));
 
         // Flags
         final AnchorPanel flags = pane(factory)
@@ -194,6 +211,7 @@ final class ClaimScreen implements Screen {
             .add(abandon.setAnchor(Anchor.TOP_CENTER).setMargin(0f, 39f, 0f, 0f))
             .add(this.forSale.setAnchor(Anchor.TOP_CENTER).setMargin(0f, 59f, 0f, 0f))
             .add(spawn.setAnchor(Anchor.TOP_CENTER).setMargin(0f, 79f, 0f, 0f))
+            .add(this.typeCycle(factory).setAnchor(Anchor.TOP_CENTER).setMargin(0f, 101f, 0f, 0f))
             .add(this.forSaleLabel.setAnchor(Anchor.BOTTOM_CENTER).setMargin(0f, 0f, 0f, 2f));
 
         this.denyMessages = checkBox(factory, "Show Permission Denied Messages");
@@ -295,6 +313,14 @@ final class ClaimScreen implements Screen {
             show(this.taxRate, "$ " + MONEY.format(data.taxRate()));
             show(this.taxes, "$ " + MONEY.format(data.taxes()));
             show(this.taxBalance, "$ " + MONEY.format(data.taxBalance()));
+            final boolean untaxed = data.kind() == ClientboundData.ADMIN || data.kind() == ClientboundData.SUBDIVISION;
+            for (final TextBox field : new TextBox[] {this.taxRate, this.taxes, this.taxBalance}) {
+                field.setVisible(!untaxed);
+            }
+            this.taxLabels.forEach(label -> label.setVisible(!untaxed));
+            this.untaxed.setText(Text.of(data.kind() == ClientboundData.ADMIN ? "Admin claims aren't taxed."
+                : "Subdivisions aren't taxed: their claim is.").color(GREY));
+            this.untaxed.setVisible(untaxed);
             setIfIdle(this.salePrice, MONEY.format(data.salePrice()));
             this.forSaleLabel.setVisible(data.forSale());
             this.forSale.setText(Text.of(data.forSale() ? "Delist For Sale" : "List For Sale"));
@@ -305,10 +331,56 @@ final class ClaimScreen implements Screen {
                 box.setEnabled(this.canChange());
             });
             this.showFlag(ClaimFlag.KILL_MONSTERS, this.killMonsters, data.killMonsters());
+            this.showType();
             this.killMonsters.setEnabled(this.canChange() && this.flagBoxes.get(ClaimFlag.PREVENT_MONSTERS).state() == CheckState.CHECKED);
         } finally {
             this.updating = false;
         }
+    }
+
+    private Component<?> typeCycle(final ComponentFactory factory) {
+        this.typeCycle = factory.comboBox(ClaimScreen::typeName);
+        this.typeCycle.setItems(TYPES);
+        this.typeCycle.setSize(FUNCTION_BUTTON_WIDTH - 30f, BUTTON_HEIGHT);
+        this.typeCycle.setTooltip(Text.of("Changes the claim's type (administrators only)"));
+        this.typeCycle.onEvent(Selection.SELECTED, event -> {
+            if (this.updating) {
+                return;
+            }
+            final String type = this.typeCycle.selected().orElse(null);
+            final String current = ClientClaims.data().claimType().toLowerCase(Locale.ROOT);
+            if (type == null || type.equals(current)) {
+                return;
+            }
+            final String note = "admin".equals(type) ? " It will have no owner." : "admin".equals(current) ? " You will become its owner." : "";
+            // Shown as it is until the server's update says the type it ends up with
+            this.showType();
+            ask(factory, "Change Claim Type", "Change this claim to " + typeName(type) + "?" + note,
+                () -> ClientClaims.send(new ServerboundAction(ServerboundAction.CHANGE_TYPE, type, true, 0)));
+        });
+        final StackPanel row = factory.stackPanel(Orientation.HORIZONTAL).setSpacing(4f)
+            .add(label(factory, "Type:"))
+            .add(this.typeCycle);
+        row.setVisible(this.admin);
+        return row;
+    }
+
+    /**
+     * Shows the claim's type in the administrators' selector; a subdivision's can't be changed.
+     */
+    private void showType() {
+        final String type = ClientClaims.data().claimType().toLowerCase(Locale.ROOT);
+        final boolean changeable = TYPES.contains(type);
+        final boolean before = this.updating;
+        this.updating = true;
+        try {
+            if (changeable) {
+                this.typeCycle.selectItem(type);
+            }
+        } finally {
+            this.updating = before;
+        }
+        this.typeCycle.setEnabled(this.admin && changeable);
     }
 
     private void showTab(final int tab) {
@@ -407,12 +479,24 @@ final class ClaimScreen implements Screen {
             ClientNotifications.show(new PopupNotification("Claim Manager", "Enter a sale price first.", 4));
             return;
         }
-        ask(factory, "List Claim For Sale", "Do you wish to list this claim for sale?",
+        ask(factory, "List Claim For Sale", "Do you wish to list this claim for sale for $" + MONEY.format(price) + "?\nIts estimated value is $"
+                + MONEY.format(data.blockCost() * data.size()) + ".",
             () -> ClientClaims.send(new ServerboundAction(ServerboundAction.FOR_SALE, "", true, price)));
     }
 
     private void abandon(final ComponentFactory factory) {
-        ask(factory, "Abandon Claim", "Do you wish to abandon this claim?", () -> {
+        final ClientboundData data = ClientClaims.data();
+        final String result;
+        if (data.kind() == ClientboundData.ADMIN) {
+            result = "Admin claims cost nothing, so nothing is returned.";
+        } else if (data.abandonRefund() == ClientboundData.NO_ECONOMY) {
+            result = "Its claim blocks are returned.";
+        } else if (data.abandonRefund() > 0) {
+            result = (this.owner ? "You" : "The owner") + " will receive $" + MONEY.format(data.abandonRefund()) + ".";
+        } else {
+            result = "Warning: " + (this.owner ? "you" : "the owner") + " will receive nothing for it.";
+        }
+        ask(factory, "Abandon Claim", "Do you wish to abandon this claim?\n" + result, () -> {
             ClientClaims.send(ServerboundAction.of(ServerboundAction.ABANDON, true));
             this.close();
         });

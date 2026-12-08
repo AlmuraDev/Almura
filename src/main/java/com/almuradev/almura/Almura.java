@@ -33,6 +33,7 @@ import com.almuradev.almura.feature.permission.server.SingleplayerOperator;
 import com.almuradev.almura.feature.skills.server.ServerSkills;
 import com.almuradev.almura.feature.store.server.ServerStore;
 import com.almuradev.almura.feature.title.server.ServerTitles;
+import com.almuradev.almura.feature.treefeller.SaplingOwners;
 import com.almuradev.almura.feature.treefeller.ServerTreeFeller;
 import com.almuradev.almura.feature.worldedit.server.WorldEditPermissions;
 import com.almuradev.almura.feature.worldload.server.ServerWorldLoad;
@@ -102,6 +103,8 @@ public final class Almura {
         ServerNicks.install();
         ServerClaims.install();
         WorldAlias.install();
+        // Trees grown from saplings lose the planter as their owner, so Skills gates their logs like wild ones
+        SaplingOwners.install();
         // Memberships: ranks bought with money or skills (LuckPerms' members track)
         NeoForge.EVENT_BUS.register(new ServerMemberships());
         // Accessories players wear, seen by everyone

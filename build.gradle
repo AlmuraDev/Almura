@@ -72,7 +72,7 @@ dependencies {
     compileOnly(files('libs/worldeditcui-protocol-neoforge-mc26.3-4.0.3.jar'))
     // GriefDefender's API (claims: the HUD's claim name, keeping the tree feller in a claim), with the relocated libraries its signatures
     // name, taken from its 26.3 jar as it isn't published; GriefDefender brings it at run time, and Almura only touches it when installed
-    compileOnly(files('libs/griefdefender-api-3.1.10.jar'))
+    compileOnly(files('libs/griefdefender-api-3.2.0.jar'))
 
     // LuckPerms' API, for permissions only known while the server runs (a store's, an exchange's); LuckPerms brings it at run time
     compileOnly("net.luckperms:api:${luckperms_api_version}")

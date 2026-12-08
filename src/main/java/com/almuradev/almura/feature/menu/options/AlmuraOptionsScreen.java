@@ -19,7 +19,7 @@ import org.inspirenxe.strata.api.control.attribute.item.Selection;
 import org.inspirenxe.strata.api.control.button.Button;
 import org.inspirenxe.strata.api.control.button.CheckBox;
 import org.inspirenxe.strata.api.control.button.CheckState;
-import org.inspirenxe.strata.api.control.button.CycleButton;
+import org.inspirenxe.strata.api.control.collection.ComboBox;
 import org.inspirenxe.strata.api.control.field.Slider;
 import org.inspirenxe.strata.api.control.window.Window;
 import org.inspirenxe.strata.api.layout.Anchor;
@@ -61,10 +61,10 @@ final class AlmuraOptionsScreen implements Screen {
     @Override
     public Component<?> build(final ComponentFactory factory) {
         // ---- HUD
-        final CycleButton<HudType> hud = factory.<HudType>cycleButton("HUD", type -> type == HudType.ORIGIN ? "Origin" : "Vanilla")
+        final ComboBox<HudType> hud = factory.<HudType>comboBox(type -> type == HudType.ORIGIN ? "Origin" : "Vanilla")
             .setItems(List.of(HudType.values()));
         hud.selectItem(AlmuraClientConfig.originHud() ? HudType.ORIGIN : HudType.VANILLA);
-        hud.setHeight(CONTROL_HEIGHT);
+        hud.setSize(COLUMN_WIDTH - 2 * SECTION_PADDING - 30f, CONTROL_HEIGHT);
         hud.setTooltip(Text.of("Origin is Almura's HUD; Vanilla is Minecraft's"));
         hud.onEvent(Selection.SELECTED, event -> hud.selected().ifPresent(type -> {
             AlmuraClientConfig.set(AlmuraClientConfig.HUD, type);
@@ -80,7 +80,7 @@ final class AlmuraOptionsScreen implements Screen {
         final CheckBox locationWidget = check(factory, "Location Widget", AlmuraClientConfig.DISPLAY_LOCATION_WIDGET,
             "The coordinates and clock at the top right");
         final Component<?> hudSection = section(factory, "HUD",
-            hud, opacity,
+            factory.stackPanel(Orientation.HORIZONTAL).setSpacing(4f).add(factory.label(Text.of("HUD:"))).add(hud), opacity,
             check(factory, "World & Compass Widget", AlmuraClientConfig.DISPLAY_WORLD_COMPASS_WIDGET, "The world name and compass at the top middle"),
             locationWidget,
             check(factory, "FPS / TPS", AlmuraClientConfig.DISPLAY_PERFORMANCE_STATS, "Shown under the coordinates of the location widget"),

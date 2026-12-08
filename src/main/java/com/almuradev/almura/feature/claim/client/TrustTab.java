@@ -15,7 +15,7 @@ import org.inspirenxe.strata.api.ComponentFactory;
 import org.inspirenxe.strata.api.component.Component;
 import org.inspirenxe.strata.api.control.attribute.item.Selection;
 import org.inspirenxe.strata.api.control.button.Button;
-import org.inspirenxe.strata.api.control.button.CycleButton;
+import org.inspirenxe.strata.api.control.collection.ComboBox;
 import org.inspirenxe.strata.api.control.collection.ListView;
 import org.inspirenxe.strata.api.control.display.Label;
 import org.inspirenxe.strata.api.control.field.TextBox;
@@ -50,8 +50,8 @@ final class TrustTab {
 
     private @Nullable ClientboundTrust data;
     private @Nullable ListView<TrustEntry> list;
-    private @Nullable CycleButton<String> who, groups;
-    private @Nullable CycleButton<Integer> level;
+    private @Nullable ComboBox<String> who, groups;
+    private @Nullable ComboBox<Integer> level;
     private @Nullable TextBox name;
     private @Nullable Button add, remove;
     private @Nullable Label status;
@@ -64,7 +64,7 @@ final class TrustTab {
             .onEvent(Button.PRESSED, event -> this.list.selected().ifPresent(entry ->
                 ClientClaims.trust(new ServerboundTrust(false, entry.group(), entry.id(), entry.level()))));
 
-        this.who = factory.cycleButton("Add", (String value) -> value);
+        this.who = factory.comboBox((String value) -> value);
         this.who.setItems(List.of("Player", "Group"));
         this.who.select(0);
         this.who.setTooltip(Text.of("A player (or \"everyone\"), or a LuckPerms group"));
@@ -72,9 +72,10 @@ final class TrustTab {
         this.name = factory.textBox().setMaxLength(32).setPlaceholder(Text.of("Player name or everyone"));
         this.name.setSize(180f, 12f);
         this.name.onEvent(TextBox.SUBMITTED, event -> this.addTrust());
-        this.groups = factory.cycleButton("", (String value) -> value);
+        this.groups = factory.comboBox((String value) -> value);
+        this.groups.setPlaceholder("Choose a group");
         this.groups.setSize(180f, BUTTON_HEIGHT);
-        this.level = factory.cycleButton("Level", (Integer value) -> LEVELS[value]);
+        this.level = factory.comboBox((Integer value) -> LEVELS[value]);
         this.level.setItems(List.of(0, 1, 2, 3));
         this.level.select(2);
         this.level.onEvent(Selection.SELECTED, event -> this.updateButtons());
@@ -84,10 +85,12 @@ final class TrustTab {
         final AnchorPanel listPane = factory.anchorPanel().setBackground(BOX).setBorder(BOX_BORDER).setPadding(2f)
             .add(this.list.setAnchor(Anchor.FILL));
         final AnchorPanel right = factory.anchorPanel()
-            .add(this.who.setAnchor(Anchor.TOP_LEFT).setSize(100f, BUTTON_HEIGHT))
+            .add(factory.label(Text.of("Add:")).setAnchor(Anchor.TOP_LEFT).setMargin(0f, (BUTTON_HEIGHT - 9f) / 2f, 0f, 0f))
+            .add(this.who.setAnchor(Anchor.TOP_LEFT).setMargin(24f, 0f, 0f, 0f).setSize(76f, BUTTON_HEIGHT))
             .add(this.name.setAnchor(Anchor.TOP_LEFT).setMargin(0f, 22f, 0f, 0f))
             .add(this.groups.setAnchor(Anchor.TOP_LEFT).setMargin(0f, 20f, 0f, 0f))
-            .add(this.level.setAnchor(Anchor.TOP_LEFT).setMargin(0f, 40f, 0f, 0f).setSize(130f, BUTTON_HEIGHT))
+            .add(factory.label(Text.of("Level:")).setAnchor(Anchor.TOP_LEFT).setMargin(0f, 40f + (BUTTON_HEIGHT - 9f) / 2f, 0f, 0f))
+            .add(this.level.setAnchor(Anchor.TOP_LEFT).setMargin(32f, 40f, 0f, 0f).setSize(98f, BUTTON_HEIGHT))
             .add(this.add.setAnchor(Anchor.TOP_LEFT).setMargin(136f, 40f, 0f, 0f))
             .add(this.status.setAnchor(Anchor.TOP_LEFT).setMargin(0f, 64f, 0f, 0f));
         for (int i = 0; i < LEVEL_HELP.length; i++) {
