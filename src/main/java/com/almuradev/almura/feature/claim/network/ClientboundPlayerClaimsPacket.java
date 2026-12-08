@@ -61,6 +61,7 @@ public final class ClientboundPlayerClaimsPacket implements Message {
             this.claims.add(new Entry(buf.readString(), buf.readString(), buf.readString(), buf.readString(), buf.readInteger(),
                 buf.readInteger(), buf.readInteger(), buf.readInteger(), buf.readDouble(), buf.readDouble(), buf.readDouble(),
                 buf.readString(), buf.readBoolean(), buf.readDouble(), buf.readBoolean(), buf.readDouble()));
+            this.claims.get(i).loaded = buf.readBoolean();
         }
         this.success = buf.readBoolean();
         this.message = buf.readString();
@@ -96,6 +97,7 @@ public final class ClientboundPlayerClaimsPacket implements Message {
             buf.writeDouble(claim.salePrice);
             buf.writeBoolean(claim.hasSpawn);
             buf.writeDouble(claim.teleportCost);
+            buf.writeBoolean(claim.loaded);
         }
         buf.writeBoolean(this.success);
         buf.writeString(this.message);
@@ -131,6 +133,9 @@ public final class ClientboundPlayerClaimsPacket implements Message {
         // Whether the claim has a spawn point to teleport to, and what teleporting there costs (negative when unknown)
         public final boolean hasSpawn;
         public final double teleportCost;
+        // Whether the claim's world is loaded: until it is, GriefDefender hasn't read the claim, so its value and taxes per day are unknown,
+        // its taxes can't be paid, and teleporting there loads the world
+        public boolean loaded = true;
 
         public Entry(final String id, final String name, final String type, final String world, final int x, final int y, final int z,
             final int blocks, final double value, final double taxPerDay, final double taxOwed, final String taxDue, final boolean forSale,

@@ -32,6 +32,7 @@ import org.spongepowered.api.text.Text;
 import org.spongepowered.api.text.format.TextColors;
 import org.spongepowered.api.world.Location;
 import org.spongepowered.api.world.World;
+import org.spongepowered.api.world.storage.WorldProperties;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -69,6 +70,8 @@ public final class ServerPlayerClaims {
     private final ChannelBinding.IndexedMessageChannel network;
     private final ServerClaimManager manager;
     private final Logger logger;
+    // Claims in worlds that aren't loaded, which GriefDefender only reads when their world loads
+    private final UnloadedClaims unloaded;
 
     @Inject
     public ServerPlayerClaims(@ChannelId(NetworkConfig.CHANNEL) final ChannelBinding.IndexedMessageChannel network,
@@ -76,6 +79,7 @@ public final class ServerPlayerClaims {
         this.network = network;
         this.manager = manager;
         this.logger = logger;
+        this.unloaded = new UnloadedClaims(logger);
     }
 
     public void handle(final Player player, final ServerboundPlayerClaimsPacket message) {
@@ -153,6 +157,19 @@ public final class ServerPlayerClaims {
             .collect(Collectors.toList());
     }
 
+    /**
+     * The claims listed that are in worlds that aren't loaded: the server's admin claims, or the player's own.
+     */
+    private List<UnloadedClaims.Record> unloadedListed(final Player player, final boolean admin) {
+        return admin ? this.unloaded.admin() : this.unloaded.owned(player.getUniqueId());
+    }
+
+    @Nullable
+    private UnloadedClaims.Record unloadedFind(final Player player, final String id, final boolean admin) {
+        final UUID owner = player.getUniqueId();
+        return this.unloaded.find(id, admin ? UnloadedClaims.Record::isAdmin : record -> !record.isAdmin() && owner.equals(record.owner));
+    }
+
     @Nullable
     private static EconomyService economy() {
         return GriefDefender.getCore().isEconomyModeEnabled() ? Sponge.getServiceManager().provide(EconomyService.class).orElse(null) : null;
@@ -192,6 +209,11 @@ public final class ServerPlayerClaims {
     private void openClaim(final Player player, final String id, final boolean admin) {
         final Claim claim = find(player, id, admin);
         if (claim == null) {
+            if (this.unloadedFind(player, id, admin) != null) {
+                // Its world isn't loaded, so the player isn't in it
+                this.send(player, true, "", id, admin);
+                return;
+            }
             this.send(player, false, admin ? "That admin claim no longer exists." : "That claim isn't yours any more.", "", admin);
             return;
         }
@@ -212,7 +234,16 @@ public final class ServerPlayerClaims {
     }
 
     private void teleport(final Player player, final String id, final boolean admin) {
-        final Claim claim = find(player, id, admin);
+        Claim claim = find(player, id, admin);
+        if (claim == null) {
+            final UnloadedClaims.Record record = this.unloadedFind(player, id, admin);
+            if (record != null) {
+                claim = this.loadWorldOf(player, record, admin);
+                if (claim == null) {
+                    return;
+                }
+            }
+        }
         if (claim == null) {
             // In chat: the window closed for the teleport
             player.sendMessage(Text.of(TextColors.RED, admin ? "That admin claim no longer exists." : "That claim isn't yours any more."));
@@ -223,6 +254,41 @@ public final class ServerPlayerClaims {
         } else {
             this.teleportToCentre(player, claim);
         }
+    }
+
+    /**
+     * Loads the world of a claim in a world that isn't loaded, so GriefDefender reads its claims, and gives the claim as GriefDefender now
+     * has it; null, having told the player in chat, when the world can't be loaded or the claim isn't in it.
+     */
+    @Nullable
+    private Claim loadWorldOf(final Player player, final UnloadedClaims.Record record, final boolean admin) {
+        final WorldProperties properties = UnloadedClaims.properties(record).orElse(null);
+        if (properties == null) {
+            player.sendMessage(Text.of(TextColors.RED, "The world of that claim no longer exists."));
+            return null;
+        }
+        if (!properties.isEnabled()) {
+            player.sendMessage(Text.of(TextColors.RED, "The world ", properties.getWorldName(), " is disabled, so it can't be loaded."));
+            return null;
+        }
+        final Optional<World> world;
+        try {
+            world = Sponge.getServer().loadWorld(properties);
+        } catch (final RuntimeException e) {
+            this.logger.error("Couldn't load world " + properties.getWorldName() + " for " + player.getName() + " to teleport to a claim", e);
+            player.sendMessage(Text.of(TextColors.RED, "Couldn't load ", properties.getWorldName(), "; see the server log."));
+            return null;
+        }
+        if (!world.isPresent()) {
+            player.sendMessage(Text.of(TextColors.RED, "Couldn't load ", properties.getWorldName(), "."));
+            return null;
+        }
+        this.logger.info(player.getName() + " loaded world " + properties.getWorldName() + " to teleport to claim " + record.id);
+        final Claim claim = find(player, record.id.toString(), admin);
+        if (claim == null) {
+            player.sendMessage(Text.of(TextColors.RED, properties.getWorldName(), " is loaded, but GriefDefender didn't load that claim."));
+        }
+        return claim;
     }
 
     /**
@@ -422,7 +488,10 @@ public final class ServerPlayerClaims {
         if (type == ClaimTypes.BASIC) {
             return "Basic";
         }
-        final String name = type.getName();
+        return typeName(type.getName());
+    }
+
+    private static String typeName(final String name) {
         return name.isEmpty() ? name : name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1).toLowerCase(Locale.ROOT);
     }
 
@@ -450,12 +519,28 @@ public final class ServerPlayerClaims {
                 owed > 0 && due != null ? DATE.format(due) : "", forSale, forSale ? data.getSalePrice() : 0, hasSpawn(claim),
                 economy() == null ? 0 : teleportCost(player, claim)));
         }
+        final List<UnloadedClaims.Record> unloaded = this.unloadedListed(player, admin);
+        for (final UnloadedClaims.Record record : unloaded) {
+            final Instant due = record.due();
+            final ClientboundPlayerClaimsPacket.Entry entry = new ClientboundPlayerClaimsPacket.Entry(record.id.toString(),
+                record.name.isEmpty() ? "Unnamed claim" : record.name, typeName(record.type),
+                UnloadedClaims.properties(record).map(WorldProperties::getWorldName).orElse("unknown"),
+                (record.lesser[0] + record.greater[0]) / 2, record.lesser[1], (record.lesser[2] + record.greater[2]) / 2, record.blocks(),
+                0, 0, record.taxOwed, record.taxOwed > 0 && due != null ? DATE.format(due) : "", record.forSale, record.salePrice,
+                record.hasSpawn, -1);
+            // GriefDefender reads the claim when its world loads: until then its value and taxes per day can't be worked out
+            entry.loaded = false;
+            entries.add(entry);
+        }
+        entries.sort(Comparator.comparing((ClientboundPlayerClaimsPacket.Entry entry) -> entry.world.toLowerCase(Locale.ROOT))
+            .thenComparing(entry -> entry.name.toLowerCase(Locale.ROOT)));
 
         // GriefDefender limits how many claims of each type a player may own, wherever they are
         final List<ClientboundPlayerClaimsPacket.Limit> limits = new ArrayList<>();
         final PlayerData data = core.getPlayerData(player.getWorld().getUniqueId(), player.getUniqueId());
         for (final ClaimType type : admin ? new ClaimType[0] : new ClaimType[] {ClaimTypes.BASIC, ClaimTypes.TOWN}) {
-            final int count = (int) owned.stream().filter(claim -> claim.getType() == type).count();
+            final int count = (int) owned.stream().filter(claim -> claim.getType() == type).count()
+                + (int) unloaded.stream().filter(record -> typeName(record.type).equals(typeName(type))).count();
             limits.add(new ClientboundPlayerClaimsPacket.Limit(typeName(type), count, data == null ? 0 : Math.max(0, data.getCreateClaimLimit(type))));
         }
 

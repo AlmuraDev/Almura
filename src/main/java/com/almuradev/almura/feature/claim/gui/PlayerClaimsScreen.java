@@ -271,13 +271,16 @@ public final class PlayerClaimsScreen extends BasicScreen {
         final ClientboundPlayerClaimsPacket.Entry claim = this.list.getSelectedItem();
         return !this.data.economy ? "There's no economy to pay with."
             : claim == null ? "Select a claim that owes taxes."
-            : claim.taxOwed <= 0 ? "That claim owes no taxes." : null;
+            : claim.taxOwed <= 0 ? "That claim owes no taxes."
+            : !claim.loaded ? "Its world isn't loaded: teleport there, which loads it, then pay." : null;
     }
 
     @Nullable
     private String cantPayAll() {
         return !this.data.economy ? "There's no economy to pay with."
-            : this.data.claims.stream().noneMatch(entry -> entry.taxOwed > 0) ? "None of your claims owe taxes." : null;
+            : this.data.claims.stream().noneMatch(entry -> entry.taxOwed > 0) ? "None of your claims owe taxes."
+            : this.data.claims.stream().noneMatch(entry -> entry.loaded && entry.taxOwed > 0)
+            ? "The claims that owe taxes are in worlds that aren't loaded: teleport there, which loads them, then pay." : null;
     }
 
     private void updateButtons() {
@@ -285,7 +288,8 @@ public final class PlayerClaimsScreen extends BasicScreen {
         final String teleportReason = this.cantTeleport();
         this.teleport.setEnabled(teleportReason == null);
         this.teleport.setTooltip(teleportReason != null ? teleportReason
-            : (claim.hasSpawn ? "Teleports you to the claim's spawn point" : "Teleports you to a safe spot at the claim's centre, as it has no spawn point")
+            : (claim.loaded ? "" : "Loads " + claim.world + ", then: ")
+            + (claim.hasSpawn ? "Teleports you to the claim's spawn point" : "Teleports you to a safe spot at the claim's centre, as it has no spawn point")
             + (claim.teleportCost > 0 ? ", for $" + ClaimGui.MONEY.format(claim.teleportCost)
             : claim.teleportCost == 0 ? ", for free" : ""));
         final String payReason = this.cantPaySelected();
@@ -294,7 +298,9 @@ public final class PlayerClaimsScreen extends BasicScreen {
         this.paySelected.setTooltip(payReason != null ? payReason : "Pays the taxes this claim owes");
         final String allReason = this.cantPayAll();
         this.payAll.setEnabled(allReason == null);
-        this.payAll.setTooltip(allReason != null ? allReason : "Pays each claim's taxes in full, from the top of the list, while your money lasts");
+        this.payAll.setTooltip(allReason != null ? allReason : "Pays each claim's taxes in full, from the top of the list, while your money lasts"
+            + (this.data.claims.stream().anyMatch(entry -> !entry.loaded && entry.taxOwed > 0)
+            ? ". Claims in worlds that aren't loaded are skipped" : ""));
     }
 
     private static String money(final boolean economy, final double amount, final TextFormatting colour) {
@@ -385,16 +391,23 @@ public final class PlayerClaimsScreen extends BasicScreen {
             }
 
             final UILabel detail = fit(typeColour(claim.type).toString(), claim.type + TextFormatting.GRAY + " in " + TextFormatting.AQUA + claim.world
-                + TextFormatting.GRAY + " at " + claim.x + ", " + claim.y + ", "
+                + (claim.loaded ? "" : TextFormatting.GRAY + " (not loaded)") + TextFormatting.GRAY + " at " + claim.x + ", " + claim.y + ", "
                 + claim.z + " (" + ClaimGui.COUNT.format(claim.blocks) + " blocks)", DETAIL_WIDTH, 2, 13);
-            detail.setTooltip("The claim's type, its world, its centre (lowest corner's height) and its size in claim blocks");
+            detail.setTooltip("The claim's type, its world, its centre (lowest corner's height) and its size in claim blocks"
+                + (claim.loaded ? "" : ". Its world isn't loaded: teleporting there loads it"));
 
             if (screen.data.admin) {
                 this.add(name, detail);
                 return;
             }
-            final UILabel value = right(row(money(economy, claim.value, TextFormatting.WHITE), 0, 1), VALUE_RIGHT);
-            final UILabel tax = right(row(money(economy, claim.taxPerDay, TextFormatting.WHITE), 0, 1), TAX_RIGHT);
+            final UILabel value = right(row(claim.loaded ? money(economy, claim.value, TextFormatting.WHITE) : TextFormatting.GRAY + "-", 0, 1),
+                VALUE_RIGHT);
+            final UILabel tax = right(row(claim.loaded ? money(economy, claim.taxPerDay, TextFormatting.WHITE) : TextFormatting.GRAY + "-", 0, 1),
+                TAX_RIGHT);
+            if (!claim.loaded) {
+                value.setTooltip("Known once its world is loaded");
+                tax.setTooltip("Known once its world is loaded");
+            }
             final UILabel owed = right(row(money(economy, claim.taxOwed, claim.taxOwed > 0 ? TextFormatting.RED : TextFormatting.GREEN), 0, 1),
                 OWED_RIGHT);
             this.add(name, detail, value, tax, owed);
