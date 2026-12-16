@@ -124,7 +124,7 @@ final class LegacyWorldConversionTest {
         final boolean mainWorld = world.equals(legacy.getFileName().toString());
         final Path regions = mainWorld ? legacy.resolve("region") : legacy.resolve(world).resolve("region");
         final Identifier dimension = Identifier.parse(System.getProperty("almura.convert.dimension",
-            mainWorld ? "minecraft:overworld" : "terraincontrol:" + world.toLowerCase(Locale.ROOT)));
+            mainWorld ? "minecraft:overworld" : worldKey(world)));
         final Path tcWorld = Path.of(System.getProperty("almura.convert.tcWorld",
             legacy.getParent().resolve("config/TerrainControl/worlds").resolve(world).resolve("WorldConfig.ini").toString()));
         final String only = System.getProperty("almura.convert.only", "");
@@ -165,9 +165,15 @@ final class LegacyWorldConversionTest {
         Files.createDirectories(backup);
 
         final Map<Integer, String> blockNames = blockNames(legacy.resolve("level.dat"));
-        final Map<Integer, String> biomes = customBiomes(tcWorld, dimension);
+        final Map<Integer, String> biomes = new HashMap<>(customBiomes(tcWorld, dimension));
+        // Mo' Creatures' one 1.12 biome (its number in 3.5's level.dat) as the port's Wyvern Lair lands
+        if (dimension.getNamespace().equals("mocreatures")) {
+            biomes.put(40, "mocreatures:wyvernlairlands");
+        }
         // The first converter's SGCraft (gates, DHDs and ZPMs, which reach across regions) and seen entities are every thread's
         final LegacyWorldConverter converter = new LegacyWorldConverter(blockNames, biomes, dimension);
+        // 3.5's players by name, for what 1.12 saved by player name (a dropped item's thrower and owner)
+        converter.players(legacyPlayers(legacy).byName());
         final RegionStorageInfo info = new RegionStorageInfo("convert", ResourceKey.create(Registries.DIMENSION, dimension), "chunk");
         final String sgcraftSetup = sgcraftSetup(converter, legacy, world, dimension, sgcraftSource);
         final List<Path> todo;
@@ -360,10 +366,10 @@ final class LegacyWorldConversionTest {
                 }
                 final int id = NbtIo.readCompressed(sponge, NbtAccounter.unlimitedHeap()).getCompoundOrEmpty("SpongeData").getIntOr("dimensionId",
                     Integer.MIN_VALUE);
-                final String name = folder.getFileName().toString().toLowerCase(Locale.ROOT);
-                final Path dimensionFolder = target.resolve("dimensions").resolve("terraincontrol").resolve(name);
+                final Identifier key = Identifier.parse(worldKey(folder.getFileName().toString()));
+                final Path dimensionFolder = target.resolve("dimensions").resolve(key.getNamespace()).resolve(key.getPath());
                 if (id != Integer.MIN_VALUE && converted(target, dimensionFolder)) {
-                    converted.put(id, "terraincontrol:" + name);
+                    converted.put(id, key.toString());
                 }
             }
         }
@@ -444,6 +450,38 @@ final class LegacyWorldConversionTest {
     // ---- SGCraft
 
     /**
+     * 3.5's players by lowercased name and their names as written, from its usercache.json. A name cached twice (once under an
+     * offline-mode UUID) goes by its Mojang UUID, else by the latest entry. Empty when 3.5 has no usercache.json.
+     */
+    static LegacyPlayers legacyPlayers(final Path legacy) throws IOException {
+        final Map<String, UUID> players = new HashMap<>();
+        final Map<String, String> properNames = new HashMap<>();
+        final Map<String, String> expires = new HashMap<>();
+        final Path userCache = legacy.getParent().resolve("usercache.json");
+        if (Files.isRegularFile(userCache)) {
+            for (final JsonElement entry : JsonParser.parseString(Files.readString(userCache)).getAsJsonArray()) {
+                final JsonObject user = entry.getAsJsonObject();
+                final String name = user.get("name").getAsString();
+                final String key = name.toLowerCase(Locale.ROOT);
+                final UUID uuid = UUID.fromString(user.get("uuid").getAsString());
+                final String expiry = user.has("expiresOn") ? user.get("expiresOn").getAsString() : "";
+                final UUID known = players.get(key);
+                final boolean better = known == null || known.version() != 4 && uuid.version() == 4
+                    || known.version() == uuid.version() && expiry.compareTo(expires.get(key)) > 0;
+                if (better) {
+                    players.put(key, uuid);
+                    properNames.put(key, name);
+                    expires.put(key, expiry);
+                }
+            }
+        }
+        return new LegacyPlayers(players, properNames);
+    }
+
+    record LegacyPlayers(Map<String, UUID> byName, Map<String, String> properNames) {
+    }
+
+    /**
      * Tells the SGCraft conversion what it needs: 3.5's worlds by dimension number (as 4.0's: {@code terraincontrol:<world>}, with the
      * overworld, nether and end vanilla's), 1.12's address dimension map, 3.5's players by name (its usercache.json, by the Mojang UUIDs the
      * players are converted under), and how the 4.0 server lays out addresses: its {@code config/sgcraft-server.json} (beside the world's
@@ -468,7 +506,7 @@ final class LegacyWorldConversionTest {
             for (final Path folder : folders.filter(Files::isDirectory).toList()) {
                 final Path sponge = folder.resolve("level_sponge.dat");
                 final String name = folder.getFileName().toString();
-                if (!Files.isRegularFile(sponge) || name.matches("DIM-?\\d+")) {
+                if (!Files.isRegularFile(sponge)) {
                     continue;
                 }
                 final int id = NbtIo.readCompressed(sponge, NbtAccounter.unlimitedHeap()).getCompoundOrEmpty("SpongeData").getIntOr("dimensionId",
@@ -480,7 +518,7 @@ final class LegacyWorldConversionTest {
                     legacyDimension = id;
                     worlds.put(id, dimension.toString());
                 } else {
-                    worlds.putIfAbsent(id, "terraincontrol:" + name.toLowerCase(Locale.ROOT));
+                    worlds.putIfAbsent(id, worldKey(name));
                 }
             }
         }
@@ -495,28 +533,10 @@ final class LegacyWorldConversionTest {
         }
         out.append("\n  1.12 address dimension map: ").append(dimensionMap);
 
-        // 3.5's players by name; a name cached twice (once under an offline-mode UUID) by its Mojang UUID, else the latest
-        final Map<String, UUID> players = new HashMap<>();
-        final Map<String, String> properNames = new HashMap<>();
-        final Map<String, String> expires = new HashMap<>();
         final Path userCache = legacy.getParent().resolve("usercache.json");
-        if (Files.isRegularFile(userCache)) {
-            for (final JsonElement entry : JsonParser.parseString(Files.readString(userCache)).getAsJsonArray()) {
-                final JsonObject user = entry.getAsJsonObject();
-                final String name = user.get("name").getAsString();
-                final String key = name.toLowerCase(Locale.ROOT);
-                final UUID uuid = UUID.fromString(user.get("uuid").getAsString());
-                final String expiry = user.has("expiresOn") ? user.get("expiresOn").getAsString() : "";
-                final UUID known = players.get(key);
-                final boolean better = known == null || known.version() != 4 && uuid.version() == 4
-                    || known.version() == uuid.version() && expiry.compareTo(expires.get(key)) > 0;
-                if (better) {
-                    players.put(key, uuid);
-                    properNames.put(key, name);
-                    expires.put(key, expiry);
-                }
-            }
-        }
+        final LegacyPlayers legacyPlayers = legacyPlayers(legacy);
+        final Map<String, UUID> players = legacyPlayers.byName();
+        final Map<String, String> properNames = legacyPlayers.properNames();
         out.append("\n  3.5 players by name (").append(userCache).append("): ").append(players.size());
         final boolean offlineCopies = Boolean.parseBoolean(System.getProperty("almura.convert.offlineCopies", "false"));
         if (offlineCopies) {
@@ -780,6 +800,20 @@ final class LegacyWorldConversionTest {
     /**
      * Whether a 4.0 dimension came from 3.5: it carries the marker; in a world converted before the markers, it has regions.
      */
+    /**
+     * The 4.0 world a 3.5 world folder becomes: the Nether, the End and Mo' Creatures' Wyvern Lair by their 1.12 dimension folders, Faerun
+     * (3.5's amplified world) as Almura's, and every other world (TerrainControl's) as its {@code terraincontrol:<world>} dimension.
+     */
+    static String worldKey(final String folder) {
+        return switch (folder) {
+            case "DIM-1" -> "minecraft:the_nether";
+            case "DIM1" -> "minecraft:the_end";
+            case "DIM-17" -> "mocreatures:wyvernlairworld";
+            case "Faerun" -> "almura:faerun";
+            default -> "terraincontrol:" + folder.toLowerCase(Locale.ROOT);
+        };
+    }
+
     private static boolean converted(final Path target, final Path dimensionFolder) throws IOException {
         if (Files.isRegularFile(dimensionFolder.resolve(CONVERTED_MARKER))) {
             return true;

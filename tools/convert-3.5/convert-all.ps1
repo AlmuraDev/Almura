@@ -32,8 +32,8 @@ $ErrorActionPreference = 'Stop'
 # ---- Settings
 
 $Server = 'C:\NeoSpongeSrv'
-# 3.5's server world folder (its main world; Orilla and Asgard are folders in it). Only read.
-$Legacy = 'C:\spongesrv\Dakara'
+# 3.5's server world folder (its main world; its other worlds are folders in it), beside a copy of 3.5's config. Only read.
+$Legacy = 'C:\NeoSpongeSrv\Migration\Dakara'
 # The 4.0 world rebuilt by each run (server.properties' level-name), and where its clean base is kept
 $WorldName = 'Dakara'
 $Baseline = Join-Path $Server 'almura-convert-baseline'
@@ -54,16 +54,28 @@ $ConvertMods = @('balm', 'buildcraft', 'carpentersblocks', 'cfm', 'cookingforblo
 $Steps = @(
     @{ Name = 'Mods';       Kind = 'task';   Task = 'Sync-ConvertMods' }
     @{ Name = 'Reset';      Kind = 'task';   Task = 'Reset-World' }
-    @{ Name = 'Dakara';     Kind = 'world';  World = 'Dakara' }
-    # IC2's machines and cables as Tech Reborn's: Orilla only, for testing
-    @{ Name = 'Orilla';     Kind = 'world';  World = 'Orilla'; Props = @{ ic2Machines = 'true' } }
-    @{ Name = 'Asgard';     Kind = 'world';  World = 'Asgard' }
+    # Every 3.5 world with terrain, as its 4.0 world (LegacyWorldConversionTest.worldKey); IC2's machines and cables as Tech Reborn's
+    @{ Name = 'Dakara';      Kind = 'world';  World = 'Dakara';      Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'Nether';      Kind = 'world';  World = 'DIM-1';       Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'WyvernLair';  Kind = 'world';  World = 'DIM-17';      Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'Orilla';      Kind = 'world';  World = 'Orilla';      Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'Asgard';      Kind = 'world';  World = 'Asgard';      Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'Atlantis';    Kind = 'world';  World = 'Atlantis';    Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'Cemaria';     Kind = 'world';  World = 'Cemaria';     Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'Faerun';      Kind = 'world';  World = 'Faerun';      Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'ForestRiver'; Kind = 'world';  World = 'ForestRiver'; Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'Keystone';    Kind = 'world';  World = 'Keystone';    Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'Tollana';     Kind = 'world';  World = 'Tollana';     Props = @{ ic2Machines = 'true' } }
+    @{ Name = 'Zeal';        Kind = 'world';  World = 'Zeal';        Props = @{ ic2Machines = 'true' } }
     @{ Name = 'Players';    Kind = 'gradle'; Props = @{ players = 'true'; offlineCopies = 'true' } }
     @{ Name = 'Markets';    Kind = 'gradle'; Props = @{ markets = 'true' } }
     @{ Name = 'CustomNPCs'; Kind = 'task';   Task = 'Invoke-CustomNpcs' }
     @{ Name = 'SGCraft';    Kind = 'task';   Task = 'Set-SgcraftConfig' }
     @{ Name = 'UserCache';  Kind = 'task';   Task = 'Merge-UserCache' }
     @{ Name = 'LevelName';  Kind = 'task';   Task = 'Set-LevelName' }
+    @{ Name = 'Claims';     Kind = 'task';   Task = 'Invoke-Claims' }
+    @{ Name = 'Warps';      Kind = 'task';   Task = 'Invoke-Warps' }
+    @{ Name = 'Autoload';   Kind = 'task';   Task = 'Set-Autoload' }
 )
 
 # ---- Paths made from the settings
@@ -188,6 +200,25 @@ function Reset-World {
     Write-Host "  $Target and the stores and exchanges database are the base's again"
 }
 
+# 3.5's config copy, beside $Legacy
+$LegacyRoot = Split-Path $Legacy -Parent
+
+# GriefDefender's claims and player data (griefdefender\migrate.py)
+function Invoke-Claims {
+    $backup = Join-Path $Server "almura-convert-backups\$Stamp\griefdefender"
+    & python -I (Join-Path $PSScriptRoot 'griefdefender\migrate.py') --legacy (Join-Path $LegacyRoot 'config\griefdefender') `
+        --legacy-worlds $Legacy --server $Server --backup $backup 2>&1 | Tee-Object -FilePath (Join-Path $LogDir 'Claims.log')
+    if ($LASTEXITCODE -ne 0) { throw "Claims failed (exit $LASTEXITCODE)" }
+}
+
+# Nucleus's warps and first-join spawn (nucleus\warps.py)
+function Invoke-Warps {
+    $backup = Join-Path $Server "almura-convert-backups\$Stamp\nucleus"
+    & python -I (Join-Path $PSScriptRoot 'nucleus\warps.py') --legacy $Legacy --legacy-nucleus (Join-Path $LegacyRoot 'nucleus') `
+        --server $Server --backup $backup 2>&1 | Tee-Object -FilePath (Join-Path $LogDir 'Warps.log')
+    if ($LASTEXITCODE -ne 0) { throw "Warps failed (exit $LASTEXITCODE)" }
+}
+
 function Invoke-CustomNpcs {
     $script = Join-Path $PSScriptRoot 'customnpcs\migrate.py'
     if (-not (Test-Path $script)) {
@@ -196,14 +227,18 @@ function Invoke-CustomNpcs {
     }
     $backup = Join-Path $Server "almura-convert-backups\$Stamp\customnpcs"
     New-Item -ItemType Directory -Force $backup | Out-Null
-    & python -I $script --legacy $Legacy --world $Target --backup $backup --worlds 'Orilla,Asgard' --progress $ProgressFile 2>&1 |
+    & python -I $script --legacy $Legacy --world $Target --backup $backup --worlds ($NpcWorlds -join ',') --progress $ProgressFile 2>&1 |
         Tee-Object -FilePath (Join-Path $LogDir 'CustomNPCs.log')
     if ($LASTEXITCODE -ne 0) { throw "CustomNPCs failed (exit $LASTEXITCODE)" }
 }
 
 # SGCraft's addresses for 3.5's worlds: 3.5's gates stand a chunk apart, so their worlds' address cells are one chunk. SGCraft records a
 # world's layout the first time the world loads, so this has to be set before the base world is made (see -PrepareBaseline)
-$SgcraftOneChunkWorlds = @('minecraft:overworld', 'terraincontrol:orilla', 'terraincontrol:asgard')
+$SgcraftOneChunkWorlds = @('minecraft:overworld', 'minecraft:the_nether', 'mocreatures:wyvernlairworld', 'almura:faerun',
+    'terraincontrol:orilla', 'terraincontrol:asgard', 'terraincontrol:atlantis', 'terraincontrol:cemaria', 'terraincontrol:forestriver',
+    'terraincontrol:keystone', 'terraincontrol:tollana', 'terraincontrol:zeal')
+# 3.5 worlds whose CustomNPCs NPCs and waypoints are taken (customnpcs\migrate.py WORLD_DIRS)
+$NpcWorlds = @('Dakara', 'DIM-1', 'DIM-17', 'Orilla', 'Asgard', 'Atlantis', 'Cemaria', 'Faerun', 'ForestRiver', 'Keystone', 'Tollana', 'Zeal')
 function Set-SgcraftConfig {
     $file = Join-Path $Server 'config\sgcraft-server.json'
     $config = [pscustomobject]@{}
@@ -262,12 +297,24 @@ function Merge-UsernameCache($entries) {
 
 # 3.5's worlds that must load while the base world is made, so SGCraft records their symbol and address layout (Sponge's
 # load-on-startup is turned on for that one start, then back off)
-$BaselineWorlds = @('terraincontrol\asgard')
+$BaselineWorlds = @('terraincontrol\asgard', 'terraincontrol\orilla', 'terraincontrol\atlantis', 'terraincontrol\cemaria',
+    'terraincontrol\forestriver', 'terraincontrol\keystone', 'terraincontrol\tollana', 'terraincontrol\zeal', 'minecraft\the_nether',
+    'mocreatures\wyvernlairworld', 'almura\faerun')
+# Worlds that load when the server starts after a migration, as on 3.5 (the rest load from World Control)
+$AutoloadWorlds = @('terraincontrol\orilla', 'terraincontrol\asgard')
+function Set-Autoload {
+    foreach ($world in $BaselineWorlds) { Set-LoadOnStartup $world ($AutoloadWorlds -contains $world) }
+}
 function Set-LoadOnStartup([string]$world, [bool]$load) {
     $file = Join-Path $Server "config\sponge\worlds\$world.conf"
     if (-not (Test-Path $file)) { Write-Host "  $file isn't there" -ForegroundColor Yellow; return }
     $text = [System.IO.File]::ReadAllText($file)
-    $text = $text -replace 'load-on-startup=(true|false)', "load-on-startup=$($load.ToString().ToLowerInvariant())"
+    # Sponge leaves the setting out while it is the default (true): turning it off adds it under world { }
+    if ($text -match 'load-on-startup=(true|false)') {
+        $text = $text -replace 'load-on-startup=(true|false)', "load-on-startup=$($load.ToString().ToLowerInvariant())"
+    } elseif (-not $load) {
+        $text = $text.TrimEnd() + "`nworld {`n    load-on-startup=false`n}`n"
+    }
     [System.IO.File]::WriteAllText($file, $text, $Utf8)
     Write-Host "  $world`: load-on-startup=$($load.ToString().ToLowerInvariant())"
 }
@@ -292,6 +339,10 @@ if ($PrepareBaseline) {
     foreach ($folder in @('datapacks', 'serverconfig')) {
         if (Test-Path (Join-Path $source $folder)) { Copy-Item -Recurse (Join-Path $source $folder) $Target }
     }
+    # Almura's own worlds (3.5's Faerun)
+    $packs = Join-Path $Target 'datapacks'
+    New-Item -ItemType Directory -Force $packs | Out-Null
+    Copy-Item -Recurse -Force (Join-Path $PSScriptRoot 'datapack\almura-worlds') $packs
     Set-ServerProperty 'level-name' $WorldName
     # SGCraft's address layouts and symbols are recorded as the worlds first load: set them up for that start
     Set-SgcraftConfig
@@ -305,8 +356,10 @@ if ($SaveBaseline) {
     Assert-ServerStopped
     if (-not (Test-Path (Join-Path $Target 'level.dat'))) { throw "$Target has no level.dat; start and stop the server once first." }
     if (Test-Path (Join-Path $Baseline $WorldName)) {
-        $answer = Read-Host "Replace the saved base world in $Baseline? (y/n)"
-        if ($answer -ne 'y') { return }
+        if (-not $Yes) {
+            $answer = Read-Host "Replace the saved base world in $Baseline? (y/n)"
+            if ($answer -ne 'y') { return }
+        }
         Remove-Item -Recurse -Force (Join-Path $Baseline $WorldName)
     }
     New-Item -ItemType Directory -Force $Baseline | Out-Null

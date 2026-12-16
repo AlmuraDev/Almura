@@ -7,10 +7,14 @@
  */
 package com.almuradev.almura.legacy;
 
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -34,6 +38,68 @@ final class MocreaturesConversion {
     private static final Map<Integer, String> SCORPIONS = Map.of(1, "dirtscorpion", 2, "cavescorpion", 3, "firescorpion", 4, "cavescorpion");
 
     private final boolean active = BuiltInRegistries.ENTITY_TYPE.containsKey(Identifier.fromNamespaceAndPath(NS, "kitty"));
+    // 1.12's blocks (each with a wyvern and an ogre lair kind by metadata) as the port's: it has only the Wyvern Lair's
+    private static final Map<String, String> BLOCKS = Map.of(
+        "mocstone", "wyvstone",
+        "mocgrass", "wyvgrass",
+        "mocdirt", "wyvdirt",
+        "mocleaves", "wyvwood_leaves",
+        "moclog", "wyvwood_log",
+        "moctallgrass", "tall_wyvgrass",
+        "mocwoodplank", "wyvwood_planks");
+
+    boolean handlesBlock(final String name) {
+        return this.active && name.startsWith(NS + ":");
+    }
+
+    /**
+     * Renames the 1.12 blocks' item stacks anywhere in a tag (chests, players) to the port's before the game's upgrade.
+     */
+    void preItems(final @Nullable Tag tag) {
+        if (!this.active || tag == null) {
+            return;
+        }
+        if (tag instanceof final CompoundTag compound) {
+            final String id = compound.getStringOr("id", "");
+            if (id.startsWith(NS + ":") && compound.contains("Count")) {
+                final String path = BLOCKS.get(id.substring(NS.length() + 1));
+                if (path != null) {
+                    compound.putString("id", NS + ":" + path);
+                    compound.putShort("Damage", (short) 0);
+                }
+            }
+            for (final String key : List.copyOf(compound.keySet())) {
+                this.preItems(compound.get(key));
+            }
+        } else if (tag instanceof final ListTag list) {
+            list.forEach(this::preItems);
+        }
+    }
+
+    /**
+     * A 1.12 Mo' Creatures block as the port's, or null when the port has none.
+     */
+    @Nullable BlockState state(final String name, final int meta) {
+        final String path = BLOCKS.get(name.substring(NS.length() + 1));
+        final Identifier id = path == null ? null : Identifier.fromNamespaceAndPath(NS, path);
+        if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) {
+            return null;
+        }
+        BlockState state = BuiltInRegistries.BLOCK.getValue(id).defaultBlockState();
+        // Logs keep their direction (1.12's metadata bits 4 and 8)
+        if (state.hasProperty(BlockStateProperties.AXIS)) {
+            state = state.setValue(BlockStateProperties.AXIS, switch (meta & 12) {
+                case 4 -> Direction.Axis.X;
+                case 8 -> Direction.Axis.Z;
+                default -> Direction.Axis.Y;
+            });
+        }
+        // Leaves stay: 26.3 would count them all too far from a log until the game rechecked them, and let them decay
+        if (state.hasProperty(BlockStateProperties.PERSISTENT)) {
+            state = state.setValue(BlockStateProperties.PERSISTENT, true);
+        }
+        return state;
+    }
 
     boolean handlesEntity(final String id) {
         return this.active && id.startsWith(NS + ":");

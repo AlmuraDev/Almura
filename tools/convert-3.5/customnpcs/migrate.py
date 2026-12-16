@@ -235,7 +235,13 @@ WORLD_DIRS = {
     'dakara': ('', os.path.join('dimensions', 'minecraft', 'overworld')),
     'orilla': ('Orilla', os.path.join('dimensions', 'terraincontrol', 'orilla')),
     'asgard': ('Asgard', os.path.join('dimensions', 'terraincontrol', 'asgard')),
+    'dim-1': ('DIM-1', os.path.join('dimensions', 'minecraft', 'the_nether')),
+    'dim-17': ('DIM-17', os.path.join('dimensions', 'mocreatures', 'wyvernlairworld')),
+    'faerun': ('Faerun', os.path.join('dimensions', 'almura', 'faerun')),
 }
+# 3.5's other worlds are TerrainControl's: their folder, as terraincontrol:<world>
+for _name in ('Atlantis', 'Cemaria', 'ForestRiver', 'Highgarden', 'Keystone', 'Marion', 'Tollana', 'Zeal'):
+    WORLD_DIRS[_name.lower()] = (_name, os.path.join('dimensions', 'terraincontrol', _name.lower()))
 # 1.12 NpcModelData.EntityClass -> 26.3 entity id (NpcModelData.EntityName)
 MODEL_CLASSES = {
     'net.minecraft.entity.passive.EntityVillager': 'minecraft:villager',

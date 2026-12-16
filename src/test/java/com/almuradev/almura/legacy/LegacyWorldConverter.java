@@ -12,6 +12,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.Dynamic;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -44,6 +45,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -92,6 +94,8 @@ final class LegacyWorldConverter {
     private final Map<String, BlockState> resolved = new HashMap<>();
     // Entities already converted, by UUID: 3.5's saves sometimes held one twice
     private final Set<UUID> entityIds;
+    // 3.5's players by lowercased name, for what 1.12 saved by player name; every thread's converter shares the first one's
+    private Map<String, UUID> players = Map.of();
     private final BlockheadsConversion blockheads = new BlockheadsConversion();
     final CfmConversion cfm = new CfmConversion();
     final Report report = new Report();
@@ -127,6 +131,16 @@ final class LegacyWorldConverter {
         this.dimension = ResourceKey.create(Registries.DIMENSION, dimension);
         this.sgcraft = shared != null ? shared.sgcraft : new SgcraftConversion();
         this.entityIds = shared != null ? shared.entityIds : ConcurrentHashMap.newKeySet();
+        if (shared != null) {
+            this.players = shared.players;
+        }
+    }
+
+    /**
+     * @param players 3.5's players by lowercased name, set before the other threads' converters are made from this one
+     */
+    void players(final Map<String, UUID> players) {
+        this.players = players;
     }
 
     private record Placed(int x, int y, int z, BlockState state) {
@@ -154,12 +168,14 @@ final class LegacyWorldConverter {
                     this.sgcraft.preItems(tileEntity, this.sgcraft.legacyDimension());
                     this.ic2.preItems(tileEntity);
                     this.energyConverters.preItems(tileEntity);
+                    this.mocreatures.preItems(tileEntity);
                 }
             }
         }
         this.sgcraft.preItems(level.get("Entities"), this.sgcraft.legacyDimension());
         this.ic2.preItems(level.get("Entities"));
         this.energyConverters.preItems(level.get("Entities"));
+        this.mocreatures.preItems(level.get("Entities"));
         this.sgcraft.chunk(chunkX, chunkZ);
 
         // Almura's blocks (and other mods') out, remembered as 26.3 states
@@ -416,6 +432,9 @@ final class LegacyWorldConverter {
                 } else if ((id.startsWith("minecraft:") || isOldVanillaEntity(id)) && !id.equals("minecraft:falling_block")
                     && !id.equals("FallingSand")) {
                     stripForge(entity);
+                    if (id.equals("minecraft:item") || id.equals("Item")) {
+                        this.itemPlayers(entity);
+                    }
                     entities.add(entity);
                 } else {
                     this.report.droppedEntities.merge(id, 1, Integer::sum);
@@ -630,6 +649,7 @@ final class LegacyWorldConverter {
         this.sgcraft.preItems(player, player.getIntOr("Dimension", 0));
         this.ic2.preItems(player);
         this.energyConverters.preItems(player);
+        this.mocreatures.preItems(player);
 
         final CompoundTag upgraded = DataFixTypes.PLAYER.update(this.fixer, player, NbtUtils.getDataVersion(player, 1343), this.target);
         this.sgcraft.postItems(upgraded);
@@ -731,6 +751,26 @@ final class LegacyWorldConverter {
      * Takes out what 1.12 Forge kept on tile entities, entities and items (capabilities, its own data), and its attributes, which 26.3
      * can't read.
      */
+    /**
+     * A dropped item's thrower and owner, which 1.12 saved as player names and 26.3 reads as UUIDs (it failed to read each such item's
+     * chunk, the item without them): each name becomes its 3.5 player's UUID, or is left out when 3.5 never cached that name.
+     */
+    void itemPlayers(final CompoundTag item) {
+        for (final String key : List.of("Thrower", "Owner")) {
+            if (!(item.get(key) instanceof final StringTag name)) {
+                continue;
+            }
+            item.remove(key);
+            final @Nullable UUID uuid = this.players.get(name.value().toLowerCase(Locale.ROOT));
+            if (uuid != null) {
+                item.store(key, UUIDUtil.CODEC, uuid);
+                this.report.itemPlayers.merge(key + " by name", 1, Integer::sum);
+            } else {
+                this.report.itemPlayers.merge(key + " left out (name not in 3.5's usercache.json)", 1, Integer::sum);
+            }
+        }
+    }
+
     static void stripForge(final CompoundTag tag) {
         tag.remove("ForgeCaps");
         tag.remove("ForgeData");
@@ -858,6 +898,15 @@ final class LegacyWorldConverter {
             final BlockState state = this.malisisDoors.state(name, meta);
             if (state == null) {
                 this.report.unmapped.merge(name + " (not in MalisisDoors 26.3)", 1, Integer::sum);
+                return Blocks.AIR.defaultBlockState();
+            }
+            this.report.converted.merge(name, 1, Integer::sum);
+            return state;
+        }
+        if (this.mocreatures.handlesBlock(name)) {
+            final BlockState state = this.mocreatures.state(name, meta);
+            if (state == null) {
+                this.report.unmapped.merge(name + "@" + meta + " (not in the Mo' Creatures port)", 1, Integer::sum);
                 return Blocks.AIR.defaultBlockState();
             }
             this.report.converted.merge(name, 1, Integer::sum);
@@ -1077,6 +1126,7 @@ final class LegacyWorldConverter {
         this.sgcraft.preItems(stack, this.sgcraft.legacyDimension());
         this.ic2.preItems(stack);
         this.energyConverters.preItems(stack);
+        this.mocreatures.preItems(stack);
         final Tag upgraded = this.fixer.update(References.ITEM_STACK, new Dynamic<>(NbtOps.INSTANCE, (Tag) stack), 1343, this.target).getValue();
         if (upgraded instanceof final CompoundTag renamed) {
             this.malisisDoors.convertAll(renamed, this::legacyBlock);
@@ -1099,6 +1149,7 @@ final class LegacyWorldConverter {
         this.sgcraft.preItems(stack, this.sgcraft.legacyDimension());
         this.ic2.preItems(stack);
         this.energyConverters.preItems(stack);
+        this.mocreatures.preItems(stack);
         final Tag upgraded = this.fixer.update(References.ITEM_STACK, new Dynamic<>(NbtOps.INSTANCE, (Tag) stack), 1343, this.target).getValue();
         if (!(upgraded instanceof final CompoundTag item)) {
             this.report.lostItems.merge(legacy.getStringOr("id", "?"), 1, Integer::sum);
@@ -1265,6 +1316,8 @@ final class LegacyWorldConverter {
         final Map<String, Integer> ic2Items = new TreeMap<>();
         // Mo' Creatures' entities brought forward, by their 26.3 names
         final Map<String, Integer> mocreatures = new TreeMap<>();
+        // Dropped items' throwers and owners, saved by name
+        final Map<String, Integer> itemPlayers = new TreeMap<>();
 
         /**
          * Adds another thread's report to this one.
@@ -1289,7 +1342,7 @@ final class LegacyWorldConverter {
                 List.of(this.replaced, other.replaced), List.of(this.placed, other.placed), List.of(this.tileEntities, other.tileEntities),
                 List.of(this.droppedTileEntities, other.droppedTileEntities), List.of(this.droppedEntities, other.droppedEntities),
                 List.of(this.lostItems, other.lostItems), List.of(this.statuses, other.statuses), List.of(this.ic2Items, other.ic2Items),
-                List.of(this.mocreatures, other.mocreatures))) {
+                List.of(this.mocreatures, other.mocreatures), List.of(this.itemPlayers, other.itemPlayers))) {
                 maps.get(1).forEach((key, count) -> maps.get(0).merge(key, count, Integer::sum));
             }
             this.guessed.putAll(other.guessed);
@@ -1327,6 +1380,7 @@ final class LegacyWorldConverter {
                 .append("\nMo' Creatures entities brought forward: ").append(this.mocreatures.values().stream().mapToInt(Integer::intValue).sum())
                 .append(' ').append(this.mocreatures)
                 .append("\nEntities left out: ").append(this.droppedEntities)
+                .append("\nDropped items' throwers and owners (1.12 saved player names): ").append(this.itemPlayers)
                 .append("\nCustom biome cells: ").append(this.biomeCells)
                 .append("\nFurniture and cables reshaped from their neighbours on first load: ").append(this.reshaped);
             return out.toString();
