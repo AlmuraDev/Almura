@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
@@ -53,7 +53,7 @@ public final class StorageCrates {
         for (final String path : IDS) {
             final Identifier id = Identifier.fromNamespaceAndPath(Almura.ID, path);
             final StorageCrateBlock block = new StorageCrateBlock(BlockBehaviour.Properties.of().setId(ResourceKey.create(Registries.BLOCK, id))
-                .strength(6f, 2000f).mapColor(MapColor.WOOD).sound(SoundType.WOOD));
+                .strength(6f, 2000f).mapColor(MapColor.WOOD).sound(BlockSoundSets.WOOD));
             blocks.put(id, block);
             helper.register(id, block);
         }

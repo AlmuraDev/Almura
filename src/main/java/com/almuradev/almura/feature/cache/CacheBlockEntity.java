@@ -7,6 +7,7 @@
  */
 package com.almuradev.almura.feature.cache;
 
+import net.minecraft.core.HolderGetter;
 import com.almuradev.almura.Almura;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -83,7 +84,7 @@ public final class CacheBlockEntity extends BlockEntity {
      * What it holds, for the players around it (drawn on its front).
      */
     @Override
-    public CompoundTag getUpdateTag(final HolderLookup.Provider registries) {
+    public CompoundTag getUpdateTag(final HolderGetter.Provider registries) {
         final TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, registries);
         this.handler.serialize(output);
         return output.buildResult();

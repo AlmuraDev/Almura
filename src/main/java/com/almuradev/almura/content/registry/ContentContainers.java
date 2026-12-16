@@ -7,6 +7,8 @@
  */
 package com.almuradev.almura.content.registry;
 
+import net.minecraft.core.HolderGetter;
+import com.almuradev.almura.shared.Menus;
 import com.almuradev.almura.Almura;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -175,7 +177,7 @@ public final class ContentContainers {
                 }
                 if (level.getBlockEntity(pos) instanceof final ContainerBlockEntity container) {
                     // The client's menu is told its rows
-                    player.openMenu(container, buffer -> buffer.writeVarInt(container.getContainerSize() / 9));
+                    Menus.open(player, container, buffer -> buffer.writeVarInt(container.getContainerSize() / 9));
                 }
             }
             return InteractionResult.SUCCESS;
@@ -315,7 +317,7 @@ public final class ContentContainers {
          * whenever that changes.
          */
         @Override
-        public CompoundTag getUpdateTag(final HolderLookup.Provider registries) {
+        public CompoundTag getUpdateTag(final HolderGetter.Provider registries) {
             if (!isStorageBarrel(this.getBlockState().getBlock())) {
                 return super.getUpdateTag(registries);
             }
@@ -379,7 +381,7 @@ public final class ContentContainers {
             super(type, containerId, inventory, container, rows);
             for (int i = 0; i < rows * 9; i++) {
                 final Slot old = this.slots.get(i);
-                final Slot slot = new Slot(container, old.getContainerSlot(), old.x, old.y) {
+                final Slot slot = new Slot(container, old.getContainerSlot(), old.x, old.y, old.getSection()) {
                     @Override
                     public boolean mayPlace(final ItemStack stack) {
                         if (container instanceof final ContainerBlockEntity entity) {

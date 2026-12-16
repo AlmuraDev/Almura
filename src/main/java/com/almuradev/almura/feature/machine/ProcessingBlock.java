@@ -7,6 +7,7 @@
  */
 package com.almuradev.almura.feature.machine;
 
+import com.almuradev.almura.shared.Menus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -87,7 +88,7 @@ public final class ProcessingBlock extends HorizontalDirectionalBlock implements
         final BlockHitResult hit) {
         if (!level.isClientSide() && level.getBlockEntity(pos) instanceof final ProcessingBlockEntity machine) {
             // The client's menu is told which machine it is
-            player.openMenu(machine, buffer -> buffer.writeVarInt(this.type.ordinal()));
+            Menus.open(player, machine, buffer -> buffer.writeVarInt(this.type.ordinal()));
         }
         return InteractionResult.SUCCESS;
     }

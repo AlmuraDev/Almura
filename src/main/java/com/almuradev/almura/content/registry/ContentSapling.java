@@ -31,8 +31,7 @@ public final class ContentSapling extends SaplingBlock {
 
     ContentSapling(final SaplingDef def, final Properties properties) {
         // The tree is the content's, not a vanilla feature: this grower is never asked
-        super(new TreeGrower("almura_" + def.id().replace(':', '_').replace('/', '_'), WeightedList.of(), WeightedList.of(), WeightedList.of(),
-            null), properties);
+        super(new TreeGrower(WeightedList.of(), WeightedList.of(), WeightedList.of(), null), properties);
         this.def = def;
     }
 

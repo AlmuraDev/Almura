@@ -55,6 +55,8 @@ import javax.imageio.ImageIO;
  */
 public final class ContentPackBuilder {
 
+    private Map<String, JsonObject> soundSets = Map.of();
+
     private static final String[] FACINGS = {"north", "east", "south", "west"};
 
     private final ContentSource source;
@@ -153,7 +155,16 @@ public final class ContentPackBuilder {
         this.toolTags(blocks);
         this.sickleTag(items);
         this.recipes(knownItem);
+        this.soundSets.forEach(this.pack::putJson);
         return this.pack;
+    }
+
+    /**
+     * Block sound sets for the data pack (26.4 reads them from data packs), by path.
+     */
+    public ContentPackBuilder soundSets(final Map<String, JsonObject> files) {
+        this.soundSets = files;
+        return this;
     }
 
     /**

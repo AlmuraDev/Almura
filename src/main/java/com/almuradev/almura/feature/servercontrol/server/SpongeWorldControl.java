@@ -21,6 +21,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.dimension.LevelStem;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.api.ResourceKey;
@@ -241,14 +243,23 @@ final class SpongeWorldControl {
     }
 
     /**
-     * A loaded world's chunk generator, by its registered name; an unloaded one's isn't known until it loads.
+     * A world's chunk generator, by its registered name: a loaded world's own, an unloaded one's from its dimension (a datapack's or
+     * the level's). Empty when the world must load first to know it.
      */
-    private static String generator(final @Nullable ServerWorld world) {
-        if (world == null) {
-            return "";
+    private static String generator(final MinecraftServer server, final ResourceKey key, final @Nullable ServerWorld world) {
+        final ChunkGenerator generator;
+        if (world != null) {
+            generator = ((ServerLevel) world).getChunkSource().getGenerator();
+        } else {
+            generator = server.registryAccess().lookupOrThrow(Registries.LEVEL_STEM)
+                .getOptional(Identifier.fromNamespaceAndPath(key.namespace(), key.value()))
+                .map(LevelStem::generator)
+                .orElse(null);
+            if (generator == null) {
+                return "";
+            }
         }
-        final Identifier id = BuiltInRegistries.CHUNK_GENERATOR.getKey(
-            ((ChunkGeneratorInvoker) ((ServerLevel) world).getChunkSource().getGenerator()).almura$codec());
+        final Identifier id = BuiltInRegistries.CHUNK_GENERATOR.getKey(((ChunkGeneratorInvoker) generator).almura$codec());
         return id == null ? "Unknown" : id.toString();
     }
 
@@ -271,7 +282,7 @@ final class SpongeWorldControl {
                 final ServerWorldProperties properties = found.get();
                 final ServerWorld world = manager().world(key).orElse(null);
                 final String dimension = dimension(properties);
-                final String generator = generator(world);
+                final String generator = generator(server, key, world);
                 final boolean terrainControl = terrainControl(dimension, generator);
                 return new WorldEntry(key.formatted(), name(key, server), kind(dimension, terrainControl), dimension, generator,
                     terrainControl, world != null, properties.loadOnStartup() || key.equals(OVERWORLD),

@@ -14,7 +14,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
@@ -55,7 +55,7 @@ public final class Caches {
     public static void registerBlocks(final RegisterEvent.RegisterHelper<Block> helper) {
         for (final CacheBlock.Tier tier : CacheBlock.Tier.values()) {
             final CacheBlock block = new CacheBlock(BlockBehaviour.Properties.of().setId(ResourceKey.create(Registries.BLOCK, id(tier)))
-                .strength(6f, 2000f).mapColor(MapColor.WOOD).sound(tier == CacheBlock.Tier.WOOD ? SoundType.WOOD : SoundType.METAL), tier);
+                .strength(6f, 2000f).mapColor(MapColor.WOOD).sound(tier == CacheBlock.Tier.WOOD ? BlockSoundSets.WOOD : BlockSoundSets.METAL), tier);
             blocks.put(tier, block);
             helper.register(id(tier), block);
         }
@@ -86,6 +86,10 @@ public final class Caches {
      * Hoppers, pipes and the like reach a cache's one slot through NeoForge's item capability, minding its limit.
      */
     public static void onRegisterCapabilities(final RegisterCapabilitiesEvent event) {
+        // Not registered when the server has no Almura content
+        if (blockEntityType == null) {
+            return;
+        }
         event.registerBlockEntity(Capabilities.Item.BLOCK, blockEntityType(), (cache, side) -> cache.handler());
     }
 }

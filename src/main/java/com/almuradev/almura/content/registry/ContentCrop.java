@@ -203,7 +203,7 @@ public final class ContentCrop extends CropBlock {
 
     @Override
     protected FluidState getFluidState(final BlockState state) {
-        return this.isInWater(state) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
+        return this.isInWater(state) ? Fluids.WATER.getSource() : super.getFluidState(state);
     }
 
     /**

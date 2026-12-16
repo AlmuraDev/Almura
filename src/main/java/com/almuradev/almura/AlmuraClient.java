@@ -53,6 +53,18 @@ import com.almuradev.almura.network.client.ClientPayloads;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import java.util.Objects;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.gui.screens.inventory.MenuAccess;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.client.core.registries.ClientRegistries;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -61,9 +73,9 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.event.RegisterPictureInPictureRenderersEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import org.lwjgl.sdl.SDLVideo;
 
 /**
@@ -88,35 +100,38 @@ public final class AlmuraClient {
         // Almura's lettering, above any resource pack's
         AlmuraFontPack.register(modBus);
         // The storage barrel's label
-        modBus.addListener((final EntityRenderersEvent.RegisterRenderers event) -> {
-            // A cache shows what it holds on its front
-            event.registerBlockEntityRenderer(Caches.blockEntityType(), CacheRenderer::new);
-            if (ContentContainers.blockEntityType() != null) {
-                event.registerBlockEntityRenderer(ContentContainers.blockEntityType(),
-                    StorageBarrelRenderer::new);
-            }
-            // A flickering light's fast blink
-            if (FlickerLights.blockEntityType() != null) {
-                event.registerBlockEntityRenderer(FlickerLights.blockEntityType(),
-                    FlickerLightRenderer::new);
-            }
-            // The kitchen machines' blade and cutting plate
-            event.registerBlockEntityRenderer(Machines.blockEntityType(), SpinningPartRenderer::new);
-        });
-        // The content's containers show a chest's screen
-        modBus.addListener((final RegisterMenuScreensEvent event) -> {
-            if (ContentContainers.menuType() != null) {
-                event.register(ContentContainers.menuType(), ContainerScreen::new);
-                event.register(ContentContainers.storageBarrelMenuType(), StorageBarrelScreen::new);
-                // The harvesting sack shows a single chest's
-                if (HarvestingSack.menuType() != null) {
-                    event.register(HarvestingSack.menuType(), ContainerScreen::new);
+        // Block entity renderers and menu screens are client registries in 26.4, named as the block entity type or menu type they're for;
+        // NeoForge registers them after the common registries, so the types are known by then
+        modBus.addListener((final RegisterEvent event) -> {
+            event.register(ClientRegistries.BLOCK_ENTITY_RENDERER, helper -> {
+                // A cache shows what it holds on its front
+                renderer(helper, Caches.blockEntityType(), CacheRenderer::new);
+                // The storage barrel's label
+                if (ContentContainers.blockEntityType() != null) {
+                    renderer(helper, ContentContainers.blockEntityType(), StorageBarrelRenderer::new);
                 }
-            }
-            // Almura's machines show 3.5's machine screen
-            if (Machines.menuTypeOrNull() != null) {
-                event.register(Machines.menuType(), ProcessingScreen::new);
-            }
+                // A flickering light's fast blink
+                if (FlickerLights.blockEntityType() != null) {
+                    renderer(helper, FlickerLights.blockEntityType(), FlickerLightRenderer::new);
+                }
+                // The kitchen machines' blade and cutting plate
+                renderer(helper, Machines.blockEntityType(), SpinningPartRenderer::new);
+            });
+            // The content's containers show a chest's screen
+            event.register(ClientRegistries.MENU_SCREEN, helper -> {
+                if (ContentContainers.menuType() != null) {
+                    screen(helper, ContentContainers.menuType(), ContainerScreen::new);
+                    screen(helper, ContentContainers.storageBarrelMenuType(), StorageBarrelScreen::new);
+                    // The harvesting sack shows a single chest's
+                    if (HarvestingSack.menuType() != null) {
+                        screen(helper, HarvestingSack.menuType(), ContainerScreen::new);
+                    }
+                }
+                // Almura's machines show 3.5's machine screen
+                if (Machines.menuTypeOrNull() != null) {
+                    screen(helper, Machines.menuType(), ProcessingScreen::new);
+                }
+            });
         });
         NeoForge.EVENT_BUS.register(new MainMenuManager());
         NeoForge.EVENT_BUS.register(new ServerStatus());
@@ -183,5 +198,17 @@ public final class AlmuraClient {
         event.register(AlmuraFigureRenderState.class, AlmuraFigureRenderer::new);
         // The Farmer's Almanac's crop growth stages
         event.register(CropStageRenderState.class, CropStageRenderer::new);
+    }
+
+    private static <T extends BlockEntity, S extends BlockEntityRenderState> void renderer(
+        final RegisterEvent.RegisterHelper<BlockEntityRendererProvider<?, ?>> helper, final BlockEntityType<? extends T> type,
+        final BlockEntityRendererProvider<T, S> provider) {
+        helper.register(Objects.requireNonNull(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type)), provider);
+    }
+
+    private static <M extends AbstractContainerMenu, U extends Screen & MenuAccess<M>> void screen(
+        final RegisterEvent.RegisterHelper<MenuScreens.ScreenConstructor<?, ?>> helper, final MenuType<? extends M> type,
+        final MenuScreens.ScreenConstructor<M, U> constructor) {
+        helper.register(Objects.requireNonNull(BuiltInRegistries.MENU.getKey(type)), constructor);
     }
 }

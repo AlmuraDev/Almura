@@ -121,7 +121,7 @@ final class WorldControlScreen implements Screen {
     private static Component<?> row(final ComponentFactory factory, final WorldEntry world) {
         final Text name = Text.of(world.name()).color(AQUA).append(world.isDefault() ? Text.of(" (default)").color(GREY) : Text.empty());
         final Text kind = kindName(world).append(Text.of("   "))
-            .append(world.terrainControl() ? Text.of("Terrain Control").color(GOLD) : Text.of("Generator: " + generatorName(world.generator())).color(GREY));
+            .append(world.terrainControl() ? Text.of("Terrain Control").color(GOLD) : Text.of(world.generator().isEmpty() ? "Generator shown once loaded" : "Generator: " + generatorName(world.generator())).color(GREY));
         final Text state = world.loaded() ? Text.of("Loaded").color(GREEN) : Text.of("Not loaded").color(GREY);
         final Text players = !world.loaded() ? Text.empty() : Text.of(world.players() == 1 ? "1 player" : world.players() + " players").color(GREY);
         final Text autoload = Text.of(world.loadOnStartup() ? "Autoload" : "").color(GREY);

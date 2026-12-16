@@ -27,7 +27,7 @@ public final class SignColours {
     public static String formatted(final Component line) {
         final StringBuilder text = new StringBuilder();
         final boolean[] styled = {false};
-        line.visit((style, part) -> {
+        line.visitUnbounded((style, part) -> {
             if (!part.isEmpty()) {
                 final String codes = codes(style);
                 // Each styled part from a clean start, as 1.12 wrote them; a plain part after a styled one is reset to plain

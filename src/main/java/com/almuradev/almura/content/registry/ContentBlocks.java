@@ -17,6 +17,7 @@ import com.almuradev.almura.content.def.ContentDefs.LeafDef;
 import com.almuradev.almura.content.def.ContentDefs.SaplingDef;
 import com.almuradev.almura.content.def.ContentDefs.StateDef;
 import com.almuradev.almura.content.def.ContentDefs;
+import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -24,7 +25,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Player;
@@ -39,8 +39,9 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.SlabBlock;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.sounds.BlockSoundSet;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -53,11 +54,12 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * Blocks made from content: {@code normal} ones, {@code horizontal} ones (facing the way they were placed from, with their shape turned
@@ -139,50 +141,68 @@ public final class ContentBlocks {
 
     // The content's own materials and sound groups, by id, read before the blocks are made
     private static final Map<String, ContentDefs.MaterialDef> MATERIALS = new HashMap<>();
-    private static final Map<String, SoundType> SOUND_GROUPS = new HashMap<>();
+    private static final Map<String, ResourceKey<BlockSoundSet>> SOUND_GROUPS = new HashMap<>();
+    // The block sound sets (26.4 reads them from data packs) the content's sound groups become: their data pack path, and the file
+    private static final Map<String, JsonObject> SOUND_SET_FILES = new LinkedHashMap<>();
     // 1.12's sound names that 26.3 renamed
     private static final Map<String, String> RENAMED_SOUNDS = Map.of("block.cloth.", "block.wool.",
         "block.slime.", "block.slime_block.", "block.note.", "block.note_block.");
+    private static final List<String> SOUNDS = List.of("break", "step", "place", "hit", "fall");
 
     /**
      * The content's own materials ({@code material/*.json}) and block sound groups ({@code block_sound_group/*.json}), as 1.12 read
-     * them, for the blocks that name them.
+     * them, for the blocks that name them. Each sound group becomes a block sound set of the same id in Almura's content data pack.
      */
     public static void define(final List<ContentDefs.MaterialDef> materials, final List<ContentDefs.SoundGroupDef> soundGroups) {
         MATERIALS.clear();
         materials.forEach(material -> MATERIALS.put(material.id(), material));
         SOUND_GROUPS.clear();
+        SOUND_SET_FILES.clear();
         for (final ContentDefs.SoundGroupDef group : soundGroups) {
-            SOUND_GROUPS.put(group.id(), new SoundType(group.volume(), group.pitch(), soundEvent(group, "break", SoundType.STONE.getBreakSound()),
-                soundEvent(group, "step", SoundType.STONE.getStepSound()), soundEvent(group, "place", SoundType.STONE.getPlaceSound()),
-                soundEvent(group, "hit", SoundType.STONE.getHitSound()), soundEvent(group, "fall", SoundType.STONE.getFallSound())));
+            final Identifier id = Identifier.parse(group.id());
+            SOUND_GROUPS.put(group.id(), ResourceKey.create(Registries.BLOCK_SOUND_SET, id));
+            final JsonObject set = new JsonObject();
+            set.addProperty("volume", Math.clamp(group.volume(), 1.0E-5f, 10f));
+            set.addProperty("pitch", Math.clamp(group.pitch(), 1.0E-5f, 2f));
+            for (final String which : SOUNDS) {
+                set.addProperty(which + "_sound", soundEvent(group, which));
+            }
+            SOUND_SET_FILES.put("data/" + id.getNamespace() + "/block_sound_set/" + id.getPath() + ".json", set);
         }
+    }
+
+    /**
+     * The block sound sets of the content's sound groups, as data pack files by path.
+     */
+    public static Map<String, JsonObject> soundSetFiles() {
+        return Collections.unmodifiableMap(SOUND_SET_FILES);
     }
 
     /**
      * One of a sound group's sounds by its 1.12 name (in 26.3's namespace, renamed where 26.3 renamed it), or stone's if there's none.
      */
-    private static SoundEvent soundEvent(final ContentDefs.SoundGroupDef group, final String which, final SoundEvent otherwise) {
+    private static String soundEvent(final ContentDefs.SoundGroupDef group, final String which) {
+        final String stone = "minecraft:block.stone." + which;
         final String name = group.sounds().get(which);
         if (name == null) {
-            return otherwise;
+            return stone;
         }
         String renamed = name.contains(":") ? name : "minecraft:" + name;
         for (final Map.Entry<String, String> rename : RENAMED_SOUNDS.entrySet()) {
             renamed = renamed.replace(":" + rename.getKey(), ":" + rename.getValue());
         }
-        final Optional<SoundEvent> found = BuiltInRegistries.SOUND_EVENT
-            .getOptional(Identifier.tryParse(renamed));
-        if (found.isEmpty()) {
+        final Identifier id = Identifier.tryParse(renamed);
+        if (id == null || !BuiltInRegistries.SOUND_EVENT.containsKey(id)) {
             Almura.LOGGER.warn("Content sound group {}: no sound {} ({}); stone's instead", group.id(), name, which);
+            return stone;
         }
-        return found.orElse(otherwise);
+        return id.toString();
     }
 
     /**
      * One of the content's own block sound groups, by id, for blocks that name it as their {@code sound}.
      */
-    public static @Nullable SoundType soundGroup(final String id) {
+    public static @Nullable ResourceKey<BlockSoundSet> soundGroup(final String id) {
         return SOUND_GROUPS.get(id);
     }
 
@@ -191,7 +211,7 @@ public final class ContentBlocks {
         final String material = path(def.material());
         // One of the content's own materials, if it names one
         final ContentDefs.MaterialDef own = MATERIALS.get(def.material());
-        final SoundType ownSound = def.sound() == null ? null : SOUND_GROUPS.get(def.sound());
+        final ResourceKey<BlockSoundSet> ownSound = def.sound() == null ? null : SOUND_GROUPS.get(def.sound());
         final BlockBehaviour.Properties properties = BlockBehaviour.Properties.of()
             .setId(ResourceKey.create(Registries.BLOCK, Identifier.parse(def.id())))
             .mapColor(mapColor(def.mapColor() != null ? def.mapColor() : own != null ? own.mapColor() : null, material))
@@ -258,20 +278,20 @@ public final class ContentBlocks {
         };
     }
 
-    private static SoundType sound(final @Nullable String sound) {
+    private static ResourceKey<BlockSoundSet> sound(final @Nullable String sound) {
         return switch (sound == null ? "stone" : path(sound).toLowerCase()) {
-            case "wood" -> SoundType.WOOD;
-            case "metal" -> SoundType.METAL;
-            case "glass" -> SoundType.GLASS;
-            case "cloth" -> SoundType.WOOL;
-            case "sand" -> SoundType.SAND;
-            case "snow" -> SoundType.SNOW;
-            case "ground" -> SoundType.GRAVEL;
-            case "plant" -> SoundType.GRASS;
-            case "ladder" -> SoundType.LADDER;
-            case "anvil" -> SoundType.ANVIL;
-            case "slime" -> SoundType.SLIME_BLOCK;
-            default -> SoundType.STONE;
+            case "wood" -> BlockSoundSets.WOOD;
+            case "metal" -> BlockSoundSets.METAL;
+            case "glass" -> BlockSoundSets.GLASS;
+            case "cloth" -> BlockSoundSets.WOOL;
+            case "sand" -> BlockSoundSets.SAND;
+            case "snow" -> BlockSoundSets.SNOW;
+            case "ground" -> BlockSoundSets.GRAVEL;
+            case "plant" -> BlockSoundSets.GRASS;
+            case "ladder" -> BlockSoundSets.LADDER;
+            case "anvil" -> BlockSoundSets.ANVIL;
+            case "slime" -> BlockSoundSets.SLIME_BLOCK;
+            default -> BlockSoundSets.STONE;
         };
     }
 

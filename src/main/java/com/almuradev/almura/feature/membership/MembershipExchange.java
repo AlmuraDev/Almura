@@ -23,7 +23,7 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
@@ -55,7 +55,7 @@ public final class MembershipExchange extends HorizontalDirectionalBlock {
     public static void registerBlock(final RegisterEvent.RegisterHelper<Block> helper) {
         // 3.5's: hardness 3, resistance 1000
         block = new MembershipExchange(BlockBehaviour.Properties.of().setId(ResourceKey.create(Registries.BLOCK, ID)).strength(3f, 1000f)
-            .sound(SoundType.STONE));
+            .sound(BlockSoundSets.STONE));
         helper.register(ID, block);
     }
 

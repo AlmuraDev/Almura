@@ -168,7 +168,7 @@ public final class Cruets {
             }
             final BlockState clicked = level.getBlockState(pos);
             final BlockPos placeAt = clicked.getBlock() instanceof final LiquidBlockContainer container
-                && container.canPlaceLiquid(player, level, pos, clicked, Fluids.WATER) ? pos : beside;
+                && container.canPlaceLiquid(player, level, pos, clicked, Fluids.WATER.getSource()) ? pos : beside;
             if (!pour(player, level, placeAt, hit)) {
                 return InteractionResult.FAIL;
             }
@@ -188,7 +188,7 @@ public final class Cruets {
             final Block block = state.getBlock();
             final boolean mayReplace = state.canBeReplaced(Fluids.WATER);
             final boolean intoBlock = block instanceof final LiquidBlockContainer container && container.canPlaceLiquid(player, level, pos, state,
-                Fluids.WATER);
+                Fluids.WATER.getSource());
             if (!(state.isAir() || (mayReplace || intoBlock) && (!player.isShiftKeyDown() || hit == null))) {
                 return hit != null && pour(player, level, hit.getBlockPos().relative(hit.getDirection()), null);
             }
@@ -201,7 +201,7 @@ public final class Cruets {
                 return true;
             }
             if (block instanceof final LiquidBlockContainer container && intoBlock) {
-                container.placeLiquid(level, pos, state, Fluids.WATER.getSource(false));
+                container.placeLiquid(level, pos, state, Fluids.WATER.getSource());
             } else {
                 if (!level.isClientSide() && mayReplace && !state.liquid()) {
                     level.destroyBlock(pos, true);

@@ -79,7 +79,7 @@ public final class ContentToolItem extends Item {
 
     @Override
     public int getBarWidth(final ItemStack stack) {
-        return Mth.clamp(Math.round(13f - this.wear(stack) * 13f / this.durability), 0, 13);
+        return Math.clamp(Math.round(13f - this.wear(stack) * 13f / this.durability), 0, 13);
     }
 
     @Override

@@ -9,7 +9,7 @@ package com.almuradev.almura.feature.menu.figure;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.util.Util;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
@@ -104,7 +104,7 @@ public final class FigureSlot {
             graphics.pose().pushMatrix();
             graphics.pose().translate(tip.x(), tip.y());
             graphics.pose().rotate((float) Math.toRadians(seconds * 40.0F));
-            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, AlmuraFigure.BURST, -size / 2, -size / 2, size, size, alpha << 24 | 0xFFFFFF);
+            graphics.blitSprite(GuiPipeline.TEXTURED, AlmuraFigure.BURST, -size / 2, -size / 2, size, size, alpha << 24 | 0xFFFFFF);
             graphics.pose().popMatrix();
         }
     }

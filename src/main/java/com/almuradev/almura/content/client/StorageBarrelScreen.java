@@ -34,7 +34,7 @@ public final class StorageBarrelScreen extends ContainerScreen {
     }
 
     @Override
-    protected void extractLabels(final GuiGraphicsExtractor graphics, final int xm, final int ym) {
+    protected void extractLabels(final GuiGraphicsExtractor graphics) {
         final ItemStack first = this.menu.getSlot(0).getItem();
         final Component title = this.named || first.isEmpty() ? (this.named ? this.title : this.barrelName)
             : Component.empty().append(first.getHoverName()).append(" ").append(this.barrelName);

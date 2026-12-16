@@ -59,7 +59,7 @@ public final class Huds {
     }
 
     private void onRegisterLayers(final RegisterGuiLayersEvent event) {
-        event.registerAbove(VanillaGuiLayers.EFFECTS, LAYER, (graphics, deltaTracker) -> {
+        event.registerAbove(VanillaGuiLayers.EFFECTS, LAYER, graphics -> {
             if (this.shows()) {
                 if (this.hud == null) {
                     this.hud = new OriginHud();
@@ -75,11 +75,11 @@ public final class Huds {
     }
 
     private GuiLayer lowered(final GuiLayer layer, final Supplier<Float> by) {
-        return (graphics, deltaTracker) -> {
+        return graphics -> {
             final float offset = this.shows() ? by.get() + GAP : 0f;
             graphics.pose().pushMatrix();
             graphics.pose().translate(0f, offset);
-            layer.render(graphics, deltaTracker);
+            layer.render(graphics);
             graphics.pose().popMatrix();
         };
     }

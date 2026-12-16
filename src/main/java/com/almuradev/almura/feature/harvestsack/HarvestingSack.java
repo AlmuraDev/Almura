@@ -7,6 +7,7 @@
  */
 package com.almuradev.almura.feature.harvestsack;
 
+import com.almuradev.almura.shared.Menus;
 import com.almuradev.almura.Almura;
 import com.almuradev.almura.content.def.ContentDefs.CropStageDef;
 import com.almuradev.almura.content.def.ContentDefs.DropDef;
@@ -325,7 +326,7 @@ public final class HarvestingSack {
             this.sack = inventory.player.getItemInHand(hand);
             for (int i = 0; i < SIZE; i++) {
                 final Slot old = this.slots.get(i);
-                final Slot slot = new Slot(container, old.getContainerSlot(), old.x, old.y) {
+                final Slot slot = new Slot(container, old.getContainerSlot(), old.x, old.y, old.getSection()) {
                     @Override
                     public boolean mayPlace(final ItemStack stack) {
                         return isHarvestItem(stack);
@@ -395,7 +396,7 @@ public final class HarvestingSack {
             if (player instanceof final ServerPlayer serverPlayer && !pickedRecently(player) && !aimingAtField(level, player)
                 && menuType != null) {
                 final ItemStack sack = player.getItemInHand(hand);
-                serverPlayer.openMenu(new SimpleMenuProvider((id, inventory, opener) ->
+                Menus.open(serverPlayer, new SimpleMenuProvider((id, inventory, opener) ->
                     new SackMenu(menuType, id, inventory, new SackContainer(sack), hand), sack.getHoverName()),
                     buffer -> buffer.writeVarInt(hand.ordinal()));
             }

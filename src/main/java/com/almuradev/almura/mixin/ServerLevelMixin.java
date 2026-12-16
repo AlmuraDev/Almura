@@ -33,7 +33,7 @@ public abstract class ServerLevelMixin {
 
     @Inject(method = "<init>", at = @At(value = "NEW", target = "net/minecraft/server/level/ServerChunkCache"))
     private void almura$building(final MinecraftServer server, final Executor executor, final LevelStorageSource.LevelStorageAccess storage,
-        final ServerLevelData data, final ResourceKey<Level> dimension, final LevelStem stem, final boolean debug, final long seed,
+        final ServerLevelData data, final ResourceKey<Level> dimension, final LevelStem stem,
         final List<CustomSpawner> spawners, final boolean tickTime, final CallbackInfo ci) {
         ServerWorldLoad.onBuilding(server, dimension);
     }

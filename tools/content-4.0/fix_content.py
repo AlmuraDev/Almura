@@ -25,6 +25,9 @@ What it fixes (see FIXES.md for each file):
   9. Recipes making more of an item than its max_stack_size (1.12 handed the oversized stack over; 26.3 refuses to make it, so the
      recipe made nothing): as many as it stacks to. Items with durability stack to 64 in 4.0 as they did on 1.12 (the loader keeps their
      wear itself), so their recipes are left as they are.
+ 10. Block and item textures whose sides aren't a multiple of 16 (coconut's 30x30): the game mipmaps each atlas only as far as its
+     least divisible texture allows, so one such texture leaves every block blurred into noise at a distance. They are scaled to the
+     next multiple of 16, nearest pixel; models address textures from 0 to 16 whatever their size, so they still map the same.
 
 It changes text in place where it can, so the files keep their comments and layout.
 """
@@ -35,7 +38,9 @@ import json
 import os
 import re
 import shutil
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 VALID_PATH = re.compile(r'^[a-z0-9/._-]+$')
@@ -474,6 +479,129 @@ def fix_recipe_counts(content, fixes):
                 fixes.add('Recipe results past the stack size', f'`{path.relative_to(content.assets).as_posix()}`: ' + ', '.join(changed))
 
 
+# 10. Texture sizes ---------------------------------------------------------------------------------------------------------------
+
+# The atlases mipmap to level 4, which needs every texture's sides divisible by 2^4
+ATLAS_DIVISOR = 16
+PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
+
+
+def png_size(path):
+    head = path.read_bytes()[:24]
+    if head[:8] != PNG_SIGNATURE:
+        return None
+    return struct.unpack('>II', head[16:24])
+
+
+def read_png(path):
+    """A PNG as (width, height, RGBA rows of bytes): 8-bit grey, grey-alpha, RGB, RGBA or palette, not interlaced."""
+    data = path.read_bytes()
+    if data[:8] != PNG_SIGNATURE:
+        raise ValueError('not a PNG')
+    pos, idat, palette, alpha = 8, [], None, None
+    width = height = depth = colour = interlace = None
+    while pos < len(data):
+        length, kind = struct.unpack('>I4s', data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b'IHDR':
+            width, height, depth, colour, _, _, interlace = struct.unpack('>IIBBBBB', body)
+        elif kind == b'PLTE':
+            palette = [body[i:i + 3] for i in range(0, len(body), 3)]
+        elif kind == b'tRNS':
+            alpha = body
+        elif kind == b'IDAT':
+            idat.append(body)
+        elif kind == b'IEND':
+            break
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
+    if depth != 8 or channels is None or interlace:
+        raise ValueError(f'{depth}-bit colour type {colour}{", interlaced" if interlace else ""} isn\'t read')
+    raw, stride, rows, previous = zlib.decompress(b''.join(idat)), width * channels, [], bytearray(width * channels)
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, line = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        for x in range(stride):
+            left = line[x - channels] if x >= channels else 0
+            up = previous[x]
+            corner = previous[x - channels] if x >= channels else 0
+            if kind == 1:
+                line[x] = (line[x] + left) & 0xFF
+            elif kind == 2:
+                line[x] = (line[x] + up) & 0xFF
+            elif kind == 3:
+                line[x] = (line[x] + (left + up) // 2) & 0xFF
+            elif kind == 4:
+                guess = left + up - corner
+                pa, pb, pc = abs(guess - left), abs(guess - up), abs(guess - corner)
+                line[x] = (line[x] + (left if pa <= pb and pa <= pc else up if pb <= pc else corner)) & 0xFF
+        previous = line
+        rgba = bytearray()
+        for x in range(width):
+            px = line[x * channels:(x + 1) * channels]
+            if colour == 6:
+                rgba += px
+            elif colour == 2:
+                rgba += px + b'\xff'
+            elif colour == 4:
+                rgba += bytes((px[0], px[0], px[0], px[1]))
+            elif colour == 0:
+                rgba += bytes((px[0], px[0], px[0], 255))
+            else:
+                index = px[0]
+                rgba += palette[index] + bytes((alpha[index] if alpha and index < len(alpha) else 255,))
+        rows.append(bytes(rgba))
+    return width, height, rows
+
+
+def write_png(path, width, height, rows):
+    def chunk(kind, body):
+        return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body) & 0xFFFFFFFF)
+    raw = b''.join(b'\x00' + row for row in rows)
+    path.write_bytes(PNG_SIGNATURE + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
+                     + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+
+
+def scale_nearest(width, height, rows, new_width, new_height):
+    columns = [x * width // new_width for x in range(new_width)]
+    scaled = []
+    for y in range(new_height):
+        row = rows[y * height // new_height]
+        scaled.append(b''.join(row[x * 4:x * 4 + 4] for x in columns))
+    return scaled
+
+
+def fix_texture_sizes(content, fixes):
+    for namespace in content.namespaces():
+        for atlas in ('block', 'item'):
+            folder = content.ns(namespace) / 'textures' / atlas
+            if not folder.is_dir():
+                continue
+            for path in sorted(folder.rglob('*.png')):
+                size = png_size(path)
+                rel = path.relative_to(content.ns(namespace) / 'textures').as_posix()
+                if size is None:
+                    fixes.decision(f'`{namespace}:textures/{rel}` isn\'t a PNG')
+                    continue
+                width, height = size
+                # An animation's frames are stacked, each as tall as the texture is wide
+                animated = path.with_name(path.name + '.mcmeta').exists()
+                new_width = -(-width // ATLAS_DIVISOR) * ATLAS_DIVISOR
+                new_height = height if animated else -(-height // ATLAS_DIVISOR) * ATLAS_DIVISOR
+                if (new_width, new_height) == (width, height):
+                    continue
+                if animated:
+                    fixes.decision(f'`{namespace}:textures/{rel}` is an animation {width} wide, which limits its atlas\' mipmaps')
+                    continue
+                try:
+                    _, _, rows = read_png(path)
+                except ValueError as error:
+                    fixes.decision(f'`{namespace}:textures/{rel}` is {width}x{height}, which limits its atlas\' mipmaps: {error}')
+                    continue
+                write_png(path, new_width, new_height, scale_nearest(width, height, rows, new_width, new_height))
+                fixes.add('Texture sizes', f'`{namespace}:textures/{rel}`: {width}x{height} → {new_width}x{new_height}')
+
+
 # ----------------------------------------------------------------------------------------------------------------------------------
 
 def known_decisions(content, fixes):
@@ -516,6 +644,7 @@ def main():
     fix_wild_crops(content, fixes)
     fix_hydration(content, fixes)
     fix_recipe_counts(content, fixes)
+    fix_texture_sizes(content, fixes)
     known_decisions(content, fixes)
     fixes.write(out / 'FIXES.md', source)
     for section, lines in fixes.done.items():

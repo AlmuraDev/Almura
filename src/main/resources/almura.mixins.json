@@ -18,6 +18,7 @@
     "client.AbstractSignRendererMixin",
     "client.BlockEntityRenderDispatcherMixin",
     "client.ConnectScreenAccessor",
+    "client.DebugColumnMixin",
     "client.DebugScreenOverlayMixin",
     "client.DisconnectedScreenAccessor",
     "client.EntityRenderDispatcherMixin",

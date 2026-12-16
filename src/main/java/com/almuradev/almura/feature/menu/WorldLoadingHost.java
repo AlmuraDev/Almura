@@ -63,8 +63,8 @@ final class WorldLoadingHost extends StrataScreen {
     }
 
     @Override
-    public void extractBackground(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
-        this.loading.extractBackground(graphics, mouseX, mouseY, a);
+    public void extractBackground(final GuiGraphicsExtractor graphics) {
+        this.loading.extractBackground(graphics);
     }
 
     @Override

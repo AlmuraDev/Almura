@@ -7,6 +7,7 @@
  */
 package com.almuradev.almura.feature.guide.server;
 
+import net.minecraft.commands.CommandPermissionLevels;
 import com.almuradev.almura.Almura;
 import com.almuradev.almura.feature.guide.network.GuideMessages;
 import com.almuradev.almura.feature.guide.network.GuideMessages.Abilities;
@@ -642,7 +643,7 @@ public final class ServerGuide {
     private static void register(final CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("almura")
             .then(Commands.literal("guide")
-                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                 .then(Commands.literal("refresh").executes(ServerGuide::refresh))
                 .then(Commands.literal("force")
                     .then(Commands.argument("targets", EntityArgument.players())

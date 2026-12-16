@@ -7,6 +7,7 @@
  */
 package com.almuradev.almura.content.registry;
 
+import java.util.Optional;
 import com.almuradev.almura.content.def.ContentDefs.BiomeRange;
 import com.almuradev.almura.content.def.ContentDefs.DecayDef;
 import com.almuradev.almura.content.def.ContentDefs.DropDef;
@@ -24,7 +25,6 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.LevelEvent;
-import net.minecraft.world.level.block.sounds.AmbientLeavesBlockSoundPlayer;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
@@ -45,7 +45,7 @@ public final class ContentLeaves extends LeavesBlock {
     private boolean spreadResolved;
 
     ContentLeaves(final LeafDef def, final Properties properties, final int flammability, final int fireSpreadSpeed) {
-        super(AmbientLeavesBlockSoundPlayer.noAmbientSound(), properties);
+        super(Optional.empty(), properties);
         this.def = def;
         this.flammability = flammability;
         this.fireSpreadSpeed = fireSpreadSpeed;

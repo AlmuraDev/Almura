@@ -7,6 +7,7 @@
  */
 package com.almuradev.almura.content;
 
+import com.google.gson.JsonObject;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -28,7 +29,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -38,7 +38,6 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.SlabBlock;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
@@ -132,11 +131,14 @@ final class ContentRegistrationTest {
         assertTrue(BuiltInRegistries.BLOCK_ENTITY_TYPE.containsKey(Identifier.fromNamespaceAndPath("almura", "flicker_light")), "flicker light marker");
         // The content's own sound group (barrel: gravel break, wool place, at 0.1) and material (ag: not solid, broken when pushed)
         // (no block names the barrel group as its sound yet; it is read for those that will)
-        final SoundType barrelSound = ContentBlocks.soundGroup("almura:barrel");
-        assertTrue(barrelSound != null, "the barrel sound group is read");
-        assertEquals(0.1f, barrelSound.getVolume(), 0.0001f, "barrel sound volume");
-        assertEquals(SoundEvents.GRAVEL_BREAK, barrelSound.getBreakSound(), "barrel break sound");
-        assertEquals(SoundEvents.WOOL_PLACE, barrelSound.getPlaceSound(), "barrel place sound (1.12's block.cloth.place)");
+        // 26.4 reads block sound sets from data packs: the group becomes almura:barrel in Almura's content data
+        assertTrue(ContentBlocks.soundGroup("almura:barrel") != null, "the barrel sound group is read");
+        final JsonObject barrelSound = ContentBlocks.soundSetFiles().get("data/almura/block_sound_set/barrel.json");
+        assertTrue(barrelSound != null, "the barrel sound set is in the content data");
+        assertEquals(0.1f, barrelSound.get("volume").getAsFloat(), 0.0001f, "barrel sound volume");
+        assertEquals("minecraft:block.gravel.break", barrelSound.get("break_sound").getAsString(), "barrel break sound");
+        assertEquals("minecraft:block.wool.place", barrelSound.get("place_sound").getAsString(),
+            "barrel place sound (1.12's block.cloth.place)");
         final Block pipe = BuiltInRegistries.BLOCK.getValue(Identifier.parse("almura:horizontal/agriculture/pipe"));
         assertEquals(PushReaction.POPPED, pipe.defaultBlockState().getPistonPushReaction(), "pipes pop when pushed");
         assertTrue(!pipe.defaultBlockState().isSolid(), "pipes aren't solid");

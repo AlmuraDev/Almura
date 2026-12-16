@@ -7,6 +7,7 @@
  */
 package com.almuradev.almura.feature.notification.server;
 
+import net.minecraft.commands.CommandPermissionLevels;
 import com.almuradev.almura.feature.notification.network.ClientboundPopupNotification;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -51,7 +52,7 @@ public final class ServerNotifications {
     private static void register(final CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("almura")
             .then(Commands.literal("notify")
-                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                 .then(Commands.argument("targets", EntityArgument.players())
                     .then(Commands.argument("seconds", IntegerArgumentType.integer(0, 600))
                         .then(Commands.argument("title", StringArgumentType.string())

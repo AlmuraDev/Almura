@@ -54,13 +54,13 @@ public final class ProcessingMenu extends AbstractContainerMenu {
         this.playerStart = this.machineSlots + 1;
         // Where the background's input and output slot frames are: the wash plant's sit 3 pixels further left than the other machines'
         final int slotX = type.usesWater() ? 124 : 127;
-        this.addSlot(new Slot(machine, ProcessingBlockEntity.INPUT_SLOT, slotX, 17) {
+        this.addSlot(new Slot(machine, ProcessingBlockEntity.INPUT_SLOT, slotX, 17, Slot.Section.INPUT) {
             @Override
             public boolean mayPlace(final ItemStack stack) {
                 return machine.canPlaceItem(this.getContainerSlot(), stack);
             }
         });
-        this.addSlot(new Slot(machine, ProcessingBlockEntity.OUTPUT_SLOT, slotX, 62) {
+        this.addSlot(new Slot(machine, ProcessingBlockEntity.OUTPUT_SLOT, slotX, 62, Slot.Section.RESULT) {
             @Override
             public boolean mayPlace(final ItemStack stack) {
                 // Output only
@@ -69,20 +69,20 @@ public final class ProcessingMenu extends AbstractContainerMenu {
         });
         if (type.usesWater()) {
             // Water buckets above, their emptied buckets below
-            this.addSlot(new Slot(machine, ProcessingBlockEntity.WATER_INPUT_SLOT, 60, 17) {
+            this.addSlot(new Slot(machine, ProcessingBlockEntity.WATER_INPUT_SLOT, 60, 17, Slot.Section.SECOND_INPUT) {
                 @Override
                 public boolean mayPlace(final ItemStack stack) {
                     return machine.canPlaceItem(this.getContainerSlot(), stack);
                 }
             });
-            this.addSlot(new Slot(machine, ProcessingBlockEntity.WATER_OUTPUT_SLOT, 60, 62) {
+            this.addSlot(new Slot(machine, ProcessingBlockEntity.WATER_OUTPUT_SLOT, 60, 62, Slot.Section.RESULT) {
                 @Override
                 public boolean mayPlace(final ItemStack stack) {
                     return false;
                 }
             });
         }
-        this.addSlot(new Slot(preview, 0, type.usesWater() ? WATER_PREVIEW_X : PREVIEW_X, type.usesWater() ? WATER_PREVIEW_Y : PREVIEW_Y) {
+        this.addSlot(new Slot(preview, 0, type.usesWater() ? WATER_PREVIEW_X : PREVIEW_X, type.usesWater() ? WATER_PREVIEW_Y : PREVIEW_Y, Slot.Section.CONTAINER) {
             @Override
             public boolean mayPlace(final ItemStack stack) {
                 return false;
@@ -100,11 +100,11 @@ public final class ProcessingMenu extends AbstractContainerMenu {
         });
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
-                this.addSlot(new Slot(inventory, column + row * 9 + 9, 8 + column * 18, 84 + row * 18));
+                this.addSlot(new Slot(inventory, column + row * 9 + 9, 8 + column * 18, 84 + row * 18, Slot.Section.INVENTORY));
             }
         }
         for (int column = 0; column < 9; column++) {
-            this.addSlot(new Slot(inventory, column, 8 + column * 18, 142));
+            this.addSlot(new Slot(inventory, column, 8 + column * 18, 142, Slot.Section.HOTBAR));
         }
         this.addDataSlots(data);
     }
