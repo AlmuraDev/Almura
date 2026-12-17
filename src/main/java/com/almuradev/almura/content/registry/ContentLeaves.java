@@ -56,7 +56,7 @@ public final class ContentLeaves extends LeavesBlock {
      * don't burn, as on 3.5).
      */
     @Override
-    public int getFlammability(final BlockState state, final BlockGetter level, final BlockPos pos,
+    public int getBurnOdds(final BlockState state, final BlockGetter level, final BlockPos pos,
         final Direction direction) {
         return this.flammability;
     }
@@ -65,7 +65,7 @@ public final class ContentLeaves extends LeavesBlock {
      * How readily fire spreads to the leaf: the content's {@code fire_spread_speed}.
      */
     @Override
-    public int getFireSpreadSpeed(final BlockState state, final BlockGetter level, final BlockPos pos,
+    public int getIgniteOdds(final BlockState state, final BlockGetter level, final BlockPos pos,
         final Direction direction) {
         return this.fireSpreadSpeed;
     }

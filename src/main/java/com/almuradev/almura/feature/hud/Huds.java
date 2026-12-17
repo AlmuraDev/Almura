@@ -16,10 +16,10 @@ import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
-import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
-import net.neoforged.neoforge.client.gui.GuiLayer;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
+import net.neoforged.neoforge.client.event.RenderHudLayerEvent;
+import net.neoforged.neoforge.client.gui.HudLayer;
+import net.neoforged.neoforge.client.gui.VanillaHudLayers;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jspecify.annotations.Nullable;
 
@@ -35,11 +35,11 @@ public final class Huds {
 
     private static final Identifier LAYER = Identifier.fromNamespaceAndPath(Almura.ID, "origin_hud");
     // Shown by Almura's HUD instead
-    private static final Set<Identifier> REPLACED = Set.of(VanillaGuiLayers.PLAYER_HEALTH, VanillaGuiLayers.ARMOR_LEVEL,
-        VanillaGuiLayers.FOOD_LEVEL, VanillaGuiLayers.AIR_LEVEL, VanillaGuiLayers.VEHICLE_HEALTH, VanillaGuiLayers.EXPERIENCE_LEVEL,
-        VanillaGuiLayers.TAB_LIST);
-    private static final Set<Identifier> CONTEXTUAL_BAR = Set.of(VanillaGuiLayers.CONTEXTUAL_INFO_BAR_BACKGROUND,
-        VanillaGuiLayers.CONTEXTUAL_INFO_BAR);
+    private static final Set<Identifier> REPLACED = Set.of(VanillaHudLayers.PLAYER_HEALTH, VanillaHudLayers.ARMOR_LEVEL,
+        VanillaHudLayers.FOOD_LEVEL, VanillaHudLayers.AIR_LEVEL, VanillaHudLayers.VEHICLE_HEALTH, VanillaHudLayers.EXPERIENCE_LEVEL,
+        VanillaHudLayers.TAB_LIST);
+    private static final Set<Identifier> CONTEXTUAL_BAR = Set.of(VanillaHudLayers.CONTEXTUAL_INFO_BAR_BACKGROUND,
+        VanillaHudLayers.CONTEXTUAL_INFO_BAR);
     private static final float GAP = 1f;
 
     // Made on the first frame: mods are constructed before the game is
@@ -58,8 +58,8 @@ public final class Huds {
         NeoForge.EVENT_BUS.register(new ClientNotifications.Ticker());
     }
 
-    private void onRegisterLayers(final RegisterGuiLayersEvent event) {
-        event.registerAbove(VanillaGuiLayers.EFFECTS, LAYER, graphics -> {
+    private void onRegisterLayers(final RegisterHudLayersEvent event) {
+        event.registerAbove(VanillaHudLayers.EFFECTS, LAYER, graphics -> {
             if (this.shows()) {
                 if (this.hud == null) {
                     this.hud = new OriginHud();
@@ -70,11 +70,11 @@ public final class Huds {
             }
         });
         // Below the panels at the top middle and top right, where vanilla would draw over them
-        event.wrapLayer(VanillaGuiLayers.BOSS_OVERLAY, layer -> this.lowered(layer, () -> this.hud == null ? 0f : this.hud.worldPanelBottom()));
-        event.wrapLayer(VanillaGuiLayers.EFFECTS, layer -> this.lowered(layer, () -> this.hud == null ? 0f : this.hud.detailsPanelBottom()));
+        event.wrapLayer(VanillaHudLayers.BOSS_OVERLAY, layer -> this.lowered(layer, () -> this.hud == null ? 0f : this.hud.worldPanelBottom()));
+        event.wrapLayer(VanillaHudLayers.EFFECTS, layer -> this.lowered(layer, () -> this.hud == null ? 0f : this.hud.detailsPanelBottom()));
     }
 
-    private GuiLayer lowered(final GuiLayer layer, final Supplier<Float> by) {
+    private HudLayer lowered(final HudLayer layer, final Supplier<Float> by) {
         return graphics -> {
             final float offset = this.shows() ? by.get() + GAP : 0f;
             graphics.pose().pushMatrix();
@@ -88,7 +88,7 @@ public final class Huds {
      * Hides vanilla's parts of the HUD that Almura's shows, while it shows.
      */
     @SubscribeEvent
-    public void onRenderLayer(final RenderGuiLayerEvent.Pre event) {
+    public void onRenderLayer(final RenderHudLayerEvent.Pre event) {
         if (!this.shows()) {
             return;
         }

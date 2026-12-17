@@ -144,9 +144,9 @@ final class ContentRegistrationTest {
         assertTrue(!pipe.defaultBlockState().isSolid(), "pipes aren't solid");
         // Leaves burn as the content says (flammability 30, fire_spread_speed 60), as 3.5 gave them to Forge
         final Block almond = BuiltInRegistries.BLOCK.getValue(Identifier.parse("almura:leaf/almond_tree_leaf"));
-        assertEquals(30, almond.getFlammability(almond.defaultBlockState(), EmptyBlockGetter.INSTANCE,
+        assertEquals(30, almond.getBurnOdds(almond.defaultBlockState(), EmptyBlockGetter.INSTANCE,
             BlockPos.ZERO, Direction.UP), "leaf flammability");
-        assertEquals(60, almond.getFireSpreadSpeed(almond.defaultBlockState(), EmptyBlockGetter.INSTANCE,
+        assertEquals(60, almond.getIgniteOdds(almond.defaultBlockState(), EmptyBlockGetter.INSTANCE,
             BlockPos.ZERO, Direction.UP), "leaf fire spread speed");
         assertTrue(BuiltInRegistries.BLOCK.getValue(Identifier.parse("almura:sapling/cherry_tree_sapling"))
             instanceof ContentSapling, "saplings are saplings");

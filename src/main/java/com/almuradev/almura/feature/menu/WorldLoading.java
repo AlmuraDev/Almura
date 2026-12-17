@@ -10,7 +10,7 @@ package com.almuradev.almura.feature.menu;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderHudEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 
 /**
@@ -38,7 +38,7 @@ public final class WorldLoading {
      * No hotbar or other HUD while the world loads, as with vanilla's screen (vanilla only knows to hide it for its own).
      */
     @SubscribeEvent
-    public void onRenderHud(final RenderGuiEvent.Pre event) {
+    public void onRenderHud(final RenderHudEvent.Pre event) {
         if (Minecraft.getInstance().gui.screen() instanceof WorldLoadingHost) {
             event.setCanceled(true);
         }
