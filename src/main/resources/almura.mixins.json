@@ -11,7 +11,11 @@
     "ServerLevelMixin",
     "ShapedRecipeAccessor",
     "SimpleBlockFeatureMixin",
-    "TreeFeatureMixin"
+    "SkillsPluginAccessor",
+    "SkillsRuleBookAccessor",
+    "SkillsRuleIndexAccessor",
+    "TreeFeatureMixin",
+    "WorldEditProgressListenerAccessor"
   ],
   "client": [
     "client.AbstractSignEditScreenMixin",
@@ -28,6 +32,7 @@
     "client.JoinMultiplayerScreenAccessor",
     "client.LevelLoadingScreenAccessor",
     "client.LightCoordsUtilMixin",
+    "client.MinecraftCanvasAccessor",
     "client.OptionsScreenMixin"
   ],
   "injectors": {

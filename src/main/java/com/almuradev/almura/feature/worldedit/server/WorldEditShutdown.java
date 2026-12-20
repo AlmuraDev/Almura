@@ -8,12 +8,12 @@
 package com.almuradev.almura.feature.worldedit.server;
 
 import com.almuradev.almura.Almura;
+import com.almuradev.almura.mixin.WorldEditProgressListenerAccessor;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
-import java.lang.reflect.Field;
 import java.util.Timer;
 
 /**
@@ -22,12 +22,10 @@ import java.util.Timer;
  * "Clearing ModLoader" until it was killed. The timer is cancelled once the server stopped.
  *
  * <p>Only on a dedicated server: a client starts new singleplayer worlds in the same JVM, where WorldEdit still needs its timer, and the
- * client's exit doesn't wait for it. Reached by reflection, so Almura builds and runs without WorldEdit.</p>
+ * client's exit doesn't wait for it. Reached through a mixin accessor, so Almura builds and runs without WorldEdit.</p>
  */
 @EventBusSubscriber(modid = Almura.ID)
 public final class WorldEditShutdown {
-
-    private static final String PROGRESS_LISTENER = "com.sk89q.worldedit.command.util.FutureProgressListener";
 
     private WorldEditShutdown() {
     }
@@ -38,13 +36,11 @@ public final class WorldEditShutdown {
             return;
         }
         try {
-            final Class<?> type = Class.forName(PROGRESS_LISTENER, true, WorldEditShutdown.class.getClassLoader());
-            final Field field = type.getDeclaredField("timer");
-            field.setAccessible(true);
-            if (field.get(null) instanceof final Timer timer) {
+            final Timer timer = WorldEditProgressListenerAccessor.almura$timer();
+            if (timer != null) {
                 timer.cancel();
             }
-        } catch (final ReflectiveOperationException | RuntimeException | LinkageError e) {
+        } catch (final RuntimeException | LinkageError e) {
             Almura.LOGGER.warn("Couldn't stop WorldEdit's progress timer; if the server doesn't exit after stopping, end its process", e);
         }
     }
