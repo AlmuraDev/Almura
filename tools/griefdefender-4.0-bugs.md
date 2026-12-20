@@ -75,5 +75,23 @@ a race: the world's file data is loaded twice on the storage thread pool (for ex
 once from `continueFileWorldLoadAfterRegistration`), or the wilderness model is created before the file read finishes and
 the file then adds a second one.
 
+The failed world is then left without even a wilderness claim, and GriefDefender's listeners don't expect that: every
+damage event in it throws (hundreds per minute in a world with mobs, including Mo' Creatures and firework damage), and a
+player joining into it throws once:
+
+```
+[Server thread/ERROR] [sponge/]: Could not pass DamageEntityEvent_Pre_Impl to griefdefender   (also _Post_Impl)
+java.lang.NullPointerException: Cannot invoke "com.griefdefender.claim.GDClaim.getUniqueId()" because "<local8>" is null
+	at com.griefdefender.k.c.protectEntity
+	at com.griefdefender.k.c.onEntityDamage
+
+[Server thread/ERROR] [sponge/]: Could not pass ServerSideConnectionEvent_Join_Impl to griefdefender
+java.lang.NullPointerException: Cannot invoke "com.griefdefender.claim.GDClaim.isInTown()" because "claim" is null
+	at com.griefdefender.k.e.onPlayerJoin
+```
+
+On our logs the join error appears exactly at the starts where a world failed, and the damage errors only once that
+world had players and mobs in it (Orilla, 563 in 7 minutes). Claim protection is off there until a restart.
+
 Fix: load each world's file data once (guard per world), or treat a second wilderness with the same world UUID as the
 same claim instead of failing the whole world.
