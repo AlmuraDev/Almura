@@ -263,7 +263,8 @@ public final class PlayerClaimsScreen extends BasicScreen {
     @Nullable
     private String cantTeleport() {
         final ClientboundPlayerClaimsPacket.Entry claim = this.list.getSelectedItem();
-        return claim == null ? "Select a claim to teleport to." : null;
+        return claim == null ? "Select a claim to teleport to."
+            : !claim.loaded && !this.data.canLoadWorlds ? "Its world isn't loaded, and only server administrators can load worlds." : null;
     }
 
     @Nullable
@@ -272,7 +273,8 @@ public final class PlayerClaimsScreen extends BasicScreen {
         return !this.data.economy ? "There's no economy to pay with."
             : claim == null ? "Select a claim that owes taxes."
             : claim.taxOwed <= 0 ? "That claim owes no taxes."
-            : !claim.loaded ? "Its world isn't loaded: teleport there, which loads it, then pay." : null;
+            : !claim.loaded ? (this.data.canLoadWorlds ? "Its world isn't loaded: teleport there, which loads it, then pay."
+            : "Its world isn't loaded, so its taxes can't be paid until it is.") : null;
     }
 
     @Nullable
@@ -280,7 +282,8 @@ public final class PlayerClaimsScreen extends BasicScreen {
         return !this.data.economy ? "There's no economy to pay with."
             : this.data.claims.stream().noneMatch(entry -> entry.taxOwed > 0) ? "None of your claims owe taxes."
             : this.data.claims.stream().noneMatch(entry -> entry.loaded && entry.taxOwed > 0)
-            ? "The claims that owe taxes are in worlds that aren't loaded: teleport there, which loads them, then pay." : null;
+            ? "The claims that owe taxes are in worlds that aren't loaded" + (this.data.canLoadWorlds
+            ? ": teleport there, which loads them, then pay." : ", so they can't be paid until they are.") : null;
     }
 
     private void updateButtons() {
@@ -394,7 +397,8 @@ public final class PlayerClaimsScreen extends BasicScreen {
                 + (claim.loaded ? "" : TextFormatting.GRAY + " (not loaded)") + TextFormatting.GRAY + " at " + claim.x + ", " + claim.y + ", "
                 + claim.z + " (" + ClaimGui.COUNT.format(claim.blocks) + " blocks)", DETAIL_WIDTH, 2, 13);
             detail.setTooltip("The claim's type, its world, its centre (lowest corner's height) and its size in claim blocks"
-                + (claim.loaded ? "" : ". Its world isn't loaded: teleporting there loads it"));
+                + (claim.loaded ? "" : screen.data.canLoadWorlds ? ". Its world isn't loaded: teleporting there loads it"
+                : ". Its world isn't loaded"));
 
             if (screen.data.admin) {
                 this.add(name, detail);

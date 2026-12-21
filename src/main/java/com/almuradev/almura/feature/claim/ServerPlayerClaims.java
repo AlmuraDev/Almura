@@ -8,6 +8,7 @@
 package com.almuradev.almura.feature.claim;
 
 import com.almuradev.almura.Almura;
+import com.almuradev.almura.feature.servercontrol.ServerControl;
 import com.almuradev.almura.feature.claim.network.ClientboundPlayerClaimsPacket;
 import com.almuradev.almura.feature.claim.network.ServerboundPlayerClaimsPacket;
 import com.almuradev.almura.shared.network.NetworkConfig;
@@ -164,6 +165,13 @@ public final class ServerPlayerClaims {
         return admin ? this.unloaded.admin() : this.unloaded.owned(player.getUniqueId());
     }
 
+    /**
+     * Whether the player may load a world by teleporting to a claim in it: server administrators only, as in World Control.
+     */
+    private static boolean canLoadWorlds(final Player player) {
+        return player.hasPermission(ServerControl.PERMISSION);
+    }
+
     @Nullable
     private UnloadedClaims.Record unloadedFind(final Player player, final String id, final boolean admin) {
         final UUID owner = player.getUniqueId();
@@ -210,8 +218,12 @@ public final class ServerPlayerClaims {
         final Claim claim = find(player, id, admin);
         if (claim == null) {
             if (this.unloadedFind(player, id, admin) != null) {
-                // Its world isn't loaded, so the player isn't in it
-                this.send(player, true, "", id, admin);
+                // Its world isn't loaded, so the player isn't in it: teleporting there loads it, which only server administrators may do
+                if (canLoadWorlds(player)) {
+                    this.send(player, true, "", id, admin);
+                } else {
+                    this.send(player, false, "Its world isn't loaded, and only server administrators can load worlds.", "", admin);
+                }
                 return;
             }
             this.send(player, false, admin ? "That admin claim no longer exists." : "That claim isn't yours any more.", "", admin);
@@ -238,6 +250,10 @@ public final class ServerPlayerClaims {
         if (claim == null) {
             final UnloadedClaims.Record record = this.unloadedFind(player, id, admin);
             if (record != null) {
+                if (!canLoadWorlds(player)) {
+                    player.sendMessage(Text.of(TextColors.RED, "Its world isn't loaded, and only server administrators can load worlds."));
+                    return;
+                }
                 claim = this.loadWorldOf(player, record, admin);
                 if (claim == null) {
                     return;
@@ -550,6 +566,7 @@ public final class ServerPlayerClaims {
         final ClientboundPlayerClaimsPacket packet = new ClientboundPlayerClaimsPacket(account != null, balance, limits, entries, success, message);
         packet.teleportPrompt = teleportPrompt;
         packet.admin = admin;
+        packet.canLoadWorlds = canLoadWorlds(player);
         this.network.sendTo(player, packet);
     }
 }

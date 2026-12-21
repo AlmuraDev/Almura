@@ -32,6 +32,8 @@ public final class ClientboundPlayerClaimsPacket implements Message {
     public String teleportPrompt = "";
     // The server's admin claims, for the Admin Claims window, rather than the player's own
     public boolean admin;
+    // Whether the player may load a world by teleporting to a claim in it (server administrators only)
+    public boolean canLoadWorlds;
 
     public ClientboundPlayerClaimsPacket() {
     }
@@ -67,6 +69,7 @@ public final class ClientboundPlayerClaimsPacket implements Message {
         this.message = buf.readString();
         this.teleportPrompt = buf.readString();
         this.admin = buf.readBoolean();
+        this.canLoadWorlds = buf.readBoolean();
     }
 
     @Override
@@ -103,6 +106,7 @@ public final class ClientboundPlayerClaimsPacket implements Message {
         buf.writeString(this.message);
         buf.writeString(this.teleportPrompt);
         buf.writeBoolean(this.admin);
+        buf.writeBoolean(this.canLoadWorlds);
     }
 
     /**
