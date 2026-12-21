@@ -7,6 +7,7 @@
  */
 package com.almuradev.almura.feature.moc;
 
+import com.almuradev.almura.asm.mixin.accessors.entity.EntityLivingBaseAccessor;
 import com.almuradev.core.event.Witness;
 import com.google.common.collect.ImmutableSet;
 import net.minecraft.block.material.Material;
@@ -41,7 +42,6 @@ import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
 import javax.inject.Inject;
-import java.lang.reflect.Method;
 import java.util.*;
 
 /**
@@ -87,14 +87,12 @@ public final class MocFishing implements Witness {
     private final Map<Entity, UUID> experienceLanding = Collections.synchronizedMap(new WeakHashMap<>());
     // Landed fish whose experience was already thrown at catch time, so the later drop is cancelled
     private final Map<Entity, Boolean> experienceSpawned = Collections.synchronizedMap(new WeakHashMap<>());
-    @Nullable private static Method experiencePoints;
-    private static boolean experiencePointsLookedUp;
     // Bobbers with a fish on them -> the world time it bit
     private final Map<EntityFishHook, Long> bites = new WeakHashMap<>();
     // Fish that got away -> world time they may bite again
     private final Map<UUID, Long> cooldowns = new HashMap<>();
-    // Mo' Creatures' getIsTamed(), looked up once per class (tamed fish never bite)
-    private final Map<Class<?>, Optional<Method>> tamedMethods = new HashMap<>();
+    // The entity tag Mo' Creatures (12.0.8+) keeps on tamed water creatures; tamed fish never bite
+    private static final String TAMED_TAG = "mocreatures:tamed";
     private final Logger logger;
 
     @Inject
@@ -343,15 +341,11 @@ public final class MocFishing implements Witness {
      * @return false if the experience value couldn't be read, so it should be left to the normal (later) drop
      */
     private boolean spawnExperienceNow(final EntityLivingBase fish, final EntityPlayer player) {
-        final Method method = experiencePointsMethod();
-        if (method == null) {
-            return false;
-        }
-
         final int base;
         try {
-            base = (Integer) method.invoke(fish, player);
-        } catch (final ReflectiveOperationException | RuntimeException e) {
+            // EntityLivingBase#getExperiencePoints(EntityPlayer) is protected; the invoker still dispatches to Mo' Creatures' overrides
+            base = ((EntityLivingBaseAccessor) fish).almura$getExperiencePoints(player);
+        } catch (final RuntimeException e) {
             return false;
         }
 
@@ -373,34 +367,6 @@ public final class MocFishing implements Witness {
     }
 
     /**
-     * EntityLivingBase#getExperiencePoints(EntityPlayer), which is protected. Found by signature (the only declared int method taking just a
-     * player) so it works with both dev and obfuscated names; invoking it still dispatches to Mo' Creatures' overrides.
-     */
-    @Nullable
-    private static Method experiencePointsMethod() {
-        if (!experiencePointsLookedUp) {
-            experiencePointsLookedUp = true;
-            Method found = null;
-            for (final Method candidate : EntityLivingBase.class.getDeclaredMethods()) {
-                if (candidate.getReturnType() == int.class && candidate.getParameterCount() == 1
-                        && candidate.getParameterTypes()[0] == EntityPlayer.class) {
-                    if (found != null) {
-                        // Ambiguous: don't guess
-                        found = null;
-                        break;
-                    }
-                    found = candidate;
-                }
-            }
-            if (found != null) {
-                found.setAccessible(true);
-            }
-            experiencePoints = found;
-        }
-        return experiencePoints;
-    }
-
-    /**
      * Same throw as vanilla fishing loot (EntityFishHook#handleHookRetraction): an arc from where it is to the player.
      */
     private static void throwTowards(final Entity entity, final EntityPlayer player) {
@@ -418,27 +384,11 @@ public final class MocFishing implements Witness {
     }
 
     /**
-     * Mo' Creatures never lets tamed fish bite (e.g. pets in an aquarium); its getIsTamed() is called reflectively to avoid a compile
-     * dependency.
+     * Mo' Creatures never lets tamed fish bite (e.g. pets in an aquarium). It mirrors a fish's tamed state in an entity tag, which is read
+     * here so Almura needs no compile dependency on Mo' Creatures.
      */
     private boolean isTamed(final Entity entity) {
-        final Optional<Method> method = this.tamedMethods.computeIfAbsent(entity.getClass(), type -> {
-            try {
-                return Optional.of(type.getMethod("getIsTamed"));
-            } catch (final NoSuchMethodException e) {
-                return Optional.empty();
-            }
-        });
-
-        if (!method.isPresent()) {
-            return false;
-        }
-
-        try {
-            return Boolean.TRUE.equals(method.get().invoke(entity));
-        } catch (final ReflectiveOperationException | RuntimeException e) {
-            return false;
-        }
+        return entity.getTags().contains(TAMED_TAG);
     }
 
     private static boolean isCatchable(final Entity entity) {
