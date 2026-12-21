@@ -34,6 +34,7 @@ import com.almuradev.almura.feature.skills.server.ServerSkills;
 import com.almuradev.almura.feature.store.server.ServerStore;
 import com.almuradev.almura.feature.title.server.ServerTitles;
 import com.almuradev.almura.feature.treefeller.SaplingOwners;
+import com.almuradev.almura.feature.refill.ServerHotbarRefill;
 import com.almuradev.almura.feature.treefeller.ServerTreeFeller;
 import com.almuradev.almura.feature.worldedit.server.WorldEditPermissions;
 import com.almuradev.almura.feature.worldload.server.ServerWorldLoad;
@@ -114,5 +115,8 @@ public final class Almura {
         NeoForge.EVENT_BUS.register(new ServerStore());
         // The death penalty: part of the wallet dropped as coins, the death screen and Revive
         NeoForge.EVENT_BUS.register(new ServerDeath());
+        // A used-up stack in the hand is refilled from the inventory, as Inventory Tweaks did on 3.5 (/almura refill off to opt out)
+        ServerHotbarRefill.register(modBus);
+        NeoForge.EVENT_BUS.register(new ServerHotbarRefill());
     }
 }
